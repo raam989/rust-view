@@ -1,32 +1,59 @@
+<p align="center"><b>HUN:</b> <a href="#magyar">Magyar leírás lentebb ↓</a></p>
+
 <p align="center">
   <img src="assets/about-banner.png" alt="Rust-View" width="600">
 </p>
 
+<p align="center">
+  <a href="https://github.com/raam989/rust-view/releases/latest"><img src="assets/badges/download-macos.svg" alt="Download for macOS" height="64"></a>
+  &nbsp;
+  <img src="assets/badges/download-windows.svg" alt="Windows: coming soon" height="64">
+  &nbsp;
+  <img src="assets/badges/download-linux.svg" alt="Linux: coming soon" height="64">
+</p>
+<!--
+  When the Windows / Linux builds are out, replace the grey badges above with these:
+  <a href="https://github.com/raam989/rust-view/releases/latest"><img src="assets/badges/download-windows-active.svg" alt="Download for Windows" height="64"></a>
+  <a href="https://github.com/raam989/rust-view/releases/latest"><img src="assets/badges/download-linux-active.svg" alt="Download for Linux" height="64"></a>
+-->
+
+<p align="center">
+  Version 1.0 · macOS 11 or newer (Apple Silicon) · Free and open source (MIT)
+</p>
+
 # Rust-View
 
-A fast image viewer and simple editor for Mac, in the spirit of IrfanView. It opens photos
-in a blink, pages through a folder without waiting, and has the everyday tools at hand:
-crop, rotate, resize, draw, effects, batch convert and rename. Written in Rust, with an
-interface in English, Hungarian and German.
+A fast image viewer and simple editor in the spirit of IrfanView. It opens photos in a blink,
+pages through a folder without waiting, and keeps the everyday tools at hand. Written in Rust,
+with an English, Hungarian and German interface.
 
-[Magyar leírás: README.hu.md](README.hu.md)
+## Highlights
 
-## Features
+- **Instant viewing.** The first image is on screen in about 0.2 s, and paging is immediate
+  thanks to preloading and a GPU texture cache. Esc closes it, the arrow keys or Space page.
+- **Opens almost anything.** JPEG, PNG, HEIC, AVIF, WebP, GIF and APNG animation, TIFF, SVG,
+  EXR, HDR and more. Videos and music play in the same window.
+- **Editing without a second app.** Crop (lossless for JPEG), rotate, straighten, resize,
+  draw, add text, pixelate faces or plates, retouch spots, with multi-step undo.
+- **Built for big folders.** Thumbnail grid, batch convert and rename, file search, EXIF date
+  and IPTC editing, slideshow.
 
-- **Fast viewing:** the first image is on screen in about 0.2 s, paging is instant
-  (preloading and a GPU texture cache). Zoom and pan, full screen, EXIF orientation, ICC
-  colour profiles, sorting and filtering, and the folder is watched for changes.
-- **Many formats:** JPEG (libjpeg-turbo), PNG, GIF, WebP and APNG animation, BMP, TIFF, ICO,
-  TGA, PNM, QOI, HDR, EXR, DDS, SVG/SVGZ, HEIC and AVIF; icons from EXE/DLL/ICL files.
-  Video and audio playback with libmpv.
-- **Editor:** crop (lossless for JPEG), rotate and flip, straighten, resize, multi-step undo,
-  save and save as JPEG, PNG, WebP, TIFF or BMP.
-- **Drawing and retouch:** brush, line, arrow, shapes, text, pixelate, blur, clone stamp,
-  spot removal, eraser, colour picker, guide grid.
+<details>
+<summary><b>All features</b></summary>
+
+- **Viewer:** zoom and pan, full screen, EXIF orientation, ICC colour profiles, sorting and
+  filtering, the folder is watched for changes.
+- **Formats:** JPEG (libjpeg-turbo), PNG, GIF, WebP and APNG animation, BMP, TIFF, ICO, TGA,
+  PNM, QOI, HDR, EXR, DDS, SVG/SVGZ, HEIC and AVIF; icons from EXE/DLL/ICL files. Video and
+  audio playback with libmpv.
+- **Editor:** crop, rotate and flip, straighten, resize, multi-step undo, save and save as
+  JPEG, PNG, WebP, TIFF or BMP.
+- **Drawing and retouch:** brush, line, arrow, shapes, text, pixelate, blur, clone stamp, spot
+  removal, eraser, colour picker, guide grid.
 - **Effects:** grayscale, sepia, negative, auto levels, colour corrections, sharpen, blur,
   colour depth, text or image watermark.
-- **Files:** Trash with undo, rename, copy or move to a folder, copy the image or its path,
-  reveal in Finder.
+- **Files:** move to Trash with undo, rename, copy or move to a folder, copy the image or its
+  path, reveal in Finder.
 - **Thumbnails and metadata:** thumbnail grid with multi-select, info panel, EXIF date
   editing, IPTC editing.
 - **Batch and search:** batch convert and rename with patterns, auto-rotate by EXIF, file
@@ -34,13 +61,12 @@ interface in English, Hungarian and German.
 - **More:** slideshow, screenshots (full screen, window, area, timer), printing, default
   image viewer setting, built-in help with every shortcut, a notice when a new version is out.
 
-## Download and install
+</details>
 
-Get the latest version from the [Releases page](../../releases/latest).
+## Install on Mac
 
-**Mac** (Apple Silicon, macOS 11 or newer)
-
-1. Download `Rust-View-…-Mac.dmg` and `install_mac.sh` into your Downloads folder.
+1. From the [latest release](https://github.com/raam989/rust-view/releases/latest), download
+   `Rust-View-…-Mac.dmg` and `install_mac.sh` into your Downloads folder.
 2. Open Terminal and run:
 
    ```bash
@@ -49,28 +75,30 @@ Get the latest version from the [Releases page](../../releases/latest).
 
    It copies the app to Applications, removes the quarantine flag and starts it.
 
-Why the script? The app is not notarized by Apple (that needs a paid developer account), so
-macOS would block it on the first start ("cannot be opened" or "damaged"). The script tells
-macOS that you trust it. If you prefer to do it by hand: open the dmg, drag Rust-View into
-Applications, then run `xattr -cr /Applications/Rust-View.app` in Terminal.
+**Why the script?** The app is not notarized by Apple (that needs a paid developer account),
+so macOS would block it on the first start ("cannot be opened" or "damaged"). The script tells
+macOS that you trust it. By hand: open the dmg, drag Rust-View into Applications, then run
+`xattr -cr /Applications/Rust-View.app` in Terminal.
 
 **Video and audio** need libmpv: `brew install mpv` ([Homebrew](https://brew.sh)). Images
 work without it.
 
-The screenshot feature asks for the Screen Recording permission on first use; restart the
-app after allowing it.
+**Screenshots** ask for the Screen Recording permission on first use; restart the app after
+allowing it.
 
-Windows and Linux builds are not available yet.
+**Windows and Linux** versions are on the way.
 
-## Keyboard
+<details>
+<summary><b>Keyboard shortcuts</b></summary>
 
-The full list is in the app: **Help** menu or **F1**. The most used ones:
+The full list is in the app: **Help** menu or **F1**.
 
 | Key | Action |
 |---|---|
 | → / ← / Space | next / previous image |
 | + / − / 0 | zoom in / out / fit ↔ 1:1 |
 | Enter or F | full screen |
+| Esc | close |
 | E or double click | editor |
 | T | thumbnail grid |
 | I | info panel |
@@ -86,12 +114,15 @@ The full list is in the app: **Help** menu or **F1**. The most used ones:
 | ⌘, | settings |
 | F1 or ⌘? | help |
 
+</details>
+
 ## Privacy
 
-Rust-View does not collect anything. Once a day it asks GitHub whether a newer release
-exists (a plain request to `api.github.com`); nothing about you or your files is sent.
+Rust-View collects nothing. Once a day it asks GitHub whether a newer release exists (a plain
+request to `api.github.com`); nothing about you or your files is sent.
 
-## Build from source
+<details>
+<summary><b>Build from source</b></summary>
 
 Requirements: Rust 1.95 or newer, and `brew install cmake nasm` (libjpeg-turbo is built from
 source). Optionally `brew install mpv` for video.
@@ -109,6 +140,8 @@ python3 scripts/bundle_mac.py --release
 bash scripts/make_dmg.sh target/bundle/Rust-View.app
 ```
 
+</details>
+
 ## Support
 
 Rust-View is free. If you like it, you can [buy me a coffee](https://ko-fi.com/twosix989).
@@ -117,3 +150,99 @@ Rust-View is free. If you like it, you can [buy me a coffee](https://ko-fi.com/t
 
 MIT, © 2026 2six. See [LICENSE](LICENSE). The libraries built into the app keep their own
 licenses: [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+
+<br>
+
+---
+
+<br>
+
+# Magyar
+
+<p><b>EN:</b> <a href="#rust-view">English description above ↑</a></p>
+
+Gyors képnézegető és egyszerű képszerkesztő az IrfanView szellemében. Egy szempillantás alatt
+megnyitja a fotókat, várakozás nélkül lapoz a mappában, és kéznél vannak a mindennapi
+eszközök. Rustban készült, a felülete angol, magyar és német.
+
+**Letöltés:** [legfrissebb Mac verzió](https://github.com/raam989/rust-view/releases/latest)
+(macOS 11 vagy újabb, Apple Silicon). A Windows és Linux verzió készül.
+
+## A legfontosabbak
+
+- **Azonnali nézegetés.** Az első kép kb. 0,2 mp alatt a képernyőn van, a lapozás azonnali
+  (előtöltés és GPU textúra-gyorsítótár). Esc bezárja, a nyilak vagy a szóköz lapoznak.
+- **Szinte mindent megnyit.** JPEG, PNG, HEIC, AVIF, WebP, GIF és APNG animáció, TIFF, SVG,
+  EXR, HDR és még sok más. A videók és a zene ugyanabban az ablakban szólnak.
+- **Szerkesztés külön program nélkül.** Vágás (JPEG-nél veszteségmentesen), forgatás,
+  kiegyenesítés, átméretezés, rajzolás, szöveg, arcok vagy rendszámok kikockázása, retus,
+  többlépéses visszavonás.
+- **Nagy mappákhoz is.** Bélyegkép rács, kötegelt konvertálás és átnevezés, fájlkeresés, EXIF
+  dátum és IPTC szerkesztés, diavetítés.
+
+<details>
+<summary><b>Összes funkció</b></summary>
+
+- **Nézegető:** nagyítás és mozgatás, teljes képernyő, EXIF szerinti felállítás, ICC
+  színprofilok, rendezés és szűrés, a mappa változásait is követi.
+- **Formátumok:** JPEG (libjpeg-turbo), PNG, GIF, WebP és APNG animáció, BMP, TIFF, ICO, TGA,
+  PNM, QOI, HDR, EXR, DDS, SVG/SVGZ, HEIC és AVIF; ikonok EXE/DLL/ICL fájlokból. Videó és hang
+  lejátszása libmpv-vel.
+- **Szerkesztő:** vágás, forgatás és tükrözés, kiegyenesítés, átméretezés, többlépéses
+  visszavonás, mentés és mentés másként JPEG, PNG, WebP, TIFF vagy BMP formátumba.
+- **Rajzolás és retus:** ecset, vonal, nyíl, alakzatok, szöveg, kikockázás, elmosás, klónozó
+  bélyegző, folteltávolítás, radír, színszedő, segédrács.
+- **Hatások:** szürkeárnyalat, szépia, negatív, automatikus szintek, színkorrekció, élesítés,
+  elmosás, színmélység, szöveges vagy képes vízjel.
+- **Fájlok:** Kukába helyezés visszavonással, átnevezés, másolás vagy áthelyezés mappába, a kép
+  vagy az útvonala a vágólapra, megjelenítés a Finderben.
+- **Bélyegképek és metaadatok:** bélyegkép rács többes kijelöléssel, info panel, EXIF dátum
+  és IPTC adatok szerkesztése.
+- **Kötegek és keresés:** kötegelt konvertálás és átnevezés névmintával, automatikus forgatás
+  EXIF szerint, fájlkeresés.
+- **És még:** diavetítés, képernyőkép (teljes képernyő, ablak, terület, időzítő), nyomtatás,
+  beállítható alapértelmezett képnézegetőnek, beépített súgó minden billentyűvel, jelzés, ha új
+  verzió jelent meg.
+
+</details>
+
+## Telepítés Macre
+
+1. A [legfrissebb kiadásból](https://github.com/raam989/rust-view/releases/latest) töltsd le
+   a `Rust-View-…-Mac.dmg` és az `install_mac.sh` fájlt a Letöltések mappába.
+2. Nyisd meg a Terminált, és futtasd:
+
+   ```bash
+   bash ~/Downloads/install_mac.sh
+   ```
+
+   Bemásolja az appot az Alkalmazások mappába, leveszi a karantén jelölést, és elindítja.
+
+**Miért kell a script?** Az appot nem hitelesítette az Apple (ehhez fizetős fejlesztői fiók
+kell), ezért a macOS első indításkor letiltaná ("nem nyitható meg" vagy "sérült"). A script
+jelzi a macOS-nek, hogy megbízol benne. Kézzel: nyisd meg a dmg-t, húzd a Rust-View-t az
+Alkalmazások mappába, majd a Terminálban: `xattr -cr /Applications/Rust-View.app`.
+
+**Videóhoz és hanghoz** libmpv kell: `brew install mpv` ([Homebrew](https://brew.sh)). A
+képek nélküle is működnek.
+
+**Képernyőkép** készítésekor az első alkalommal képernyőfelvételi engedélyt kér; az engedélyezés
+után indítsd újra az appot.
+
+**Windows és Linux** verzió készül.
+
+A billentyűparancsok teljes listája az appban van: **Súgó** menü vagy **F1**.
+
+## Adatvédelem
+
+A Rust-View semmit nem gyűjt. Naponta egyszer megkérdezi a GitHubot, van-e újabb kiadás (egy
+egyszerű kérés az `api.github.com` felé); rólad és a fájljaidról semmi nem megy ki.
+
+## Támogatás
+
+A Rust-View ingyenes. Ha tetszik, [meghívhatsz egy kávéra](https://ko-fi.com/twosix989).
+
+## Licenc
+
+MIT, © 2026 2six. Lásd: [LICENSE](LICENSE). Az appba épített könyvtárak saját licence
+érvényes: [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
