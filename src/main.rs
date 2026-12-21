@@ -152,7 +152,10 @@ fn main() -> eframe::Result {
             .with_title("Rust-View")
             .with_inner_size(args.dev.window_size.unwrap_or([1100.0, 750.0]))
             .with_min_inner_size([480.0, 360.0])
-            .with_active(!args.background),
+            .with_active(!args.background)
+            // An empty icon: eframe would otherwise put its own egui logo into the Dock at
+            // run time, over the app bundle's icon.
+            .with_icon(std::sync::Arc::new(eframe::egui::IconData::default())),
         depth_buffer: 0,
         stencil_buffer: 0,
         multisampling: 0,
