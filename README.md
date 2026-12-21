@@ -38,6 +38,17 @@ with an English, Hungarian and German interface.
 - **Built for big folders.** Thumbnail grid, batch convert and rename, file search, EXIF date
   and IPTC editing, slideshow.
 
+## Screenshots
+
+<table>
+  <tr>
+    <td width="33%" align="center"><a href="assets/screenshots/pixelate.jpg"><img src="assets/screenshots/pixelate.jpg" alt="Pixelate an area"></a><br><sub>Pixelate an area</sub></td>
+    <td width="33%" align="center"><a href="assets/screenshots/adjust.jpg"><img src="assets/screenshots/adjust.jpg" alt="Brightness, contrast, saturation"></a><br><sub>Brightness, contrast, saturation</sub></td>
+    <td width="33%" align="center"><a href="assets/screenshots/watermark.jpg"><img src="assets/screenshots/watermark.jpg" alt="Text watermark"></a><br><sub>Text watermark</sub></td>
+  </tr>
+</table>
+<p align="center"><sub>Sample photos: <a href="https://www.pexels.com">pexels.com</a></sub></p>
+
 <details>
 <summary><b>All features</b></summary>
 
@@ -179,6 +190,17 @@ eszközök. Rustban készült, a felülete angol, magyar és német.
   többlépéses visszavonás.
 - **Nagy mappákhoz is.** Bélyegkép rács, kötegelt konvertálás és átnevezés, fájlkeresés, EXIF
   dátum és IPTC szerkesztés, diavetítés.
+
+## Képernyőképek
+
+<table>
+  <tr>
+    <td width="33%" align="center"><a href="assets/screenshots/pixelate.jpg"><img src="assets/screenshots/pixelate.jpg" alt="Terület kikockázása"></a><br><sub>Terület kikockázása</sub></td>
+    <td width="33%" align="center"><a href="assets/screenshots/adjust.jpg"><img src="assets/screenshots/adjust.jpg" alt="Fényerő, kontraszt, telítettség"></a><br><sub>Fényerő, kontraszt, telítettség</sub></td>
+    <td width="33%" align="center"><a href="assets/screenshots/watermark.jpg"><img src="assets/screenshots/watermark.jpg" alt="Szöveges vízjel"></a><br><sub>Szöveges vízjel</sub></td>
+  </tr>
+</table>
+<p align="center"><sub>A mintafotók forrása: <a href="https://www.pexels.com">pexels.com</a></sub></p>
 
 <details>
 <summary><b>Összes funkció</b></summary>
