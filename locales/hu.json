@@ -755,6 +755,8 @@
     "e_pick": "Színpipetta; a klónozó bélyegzőnél a forrás helye",
     "e_shift": "Vonal 45°-onként, négyzet, kör; forgatásnál 15°-os lépés",
     "e_text": "A szöveg alkalmazása",
+    "e_blocked": "Nyitott szerkesztőnél ezek a billentyűk nem működnek. Előbb zárd be a szerkesztőt (E vagy Esc).",
+    "viewer_only": "Csak bezárt szerkesztővel működik",
     "slideshow": "Diavetítés (beállításokkal / azonnal)",
     "s_keys": "Diavetítés közben: szünet, lépés, leállítás",
     "screenshot": "Képernyőkép"

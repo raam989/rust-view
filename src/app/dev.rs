@@ -369,6 +369,29 @@ impl RustViewApp {
                 }
             }
             // `text-draft-rotated`: the same draft turned by 30 degrees (rotation handle check).
+            // `pixelate-rect:X,Y,W,H`: pixelate that part of the image (fractions 0..1).
+            rect if rect.starts_with("pixelate-rect:") => {
+                let v: Vec<f32> = rect["pixelate-rect:".len()..]
+                    .split(',')
+                    .filter_map(|n| n.trim().parse().ok())
+                    .collect();
+                if let [x, y, w, h] = v[..] {
+                    let [iw, ih] = size.map(|n| n as f32);
+                    let op = crate::editor::paint::PaintOp::Pixelate {
+                        rect: crate::editor::pixels::PxRect {
+                            x: (iw * x) as usize,
+                            y: (ih * y) as usize,
+                            w: (iw * w) as usize,
+                            h: (ih * h) as usize,
+                        },
+                        block: (iw / 70.0).max(4.0) as usize,
+                        shape: RegionShape::default(),
+                    };
+                    self.apply_paint(crate::editor::ops::Op::Paint(std::sync::Arc::new(op)));
+                } else {
+                    log::warn!("bad --action {name}");
+                }
+            }
             "text-draft" | "text-draft-rotated" => {
                 use crate::editor::draw_tool::PaintTool;
                 self.edit_command(

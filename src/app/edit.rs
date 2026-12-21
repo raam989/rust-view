@@ -515,6 +515,7 @@ impl RustViewApp {
             Command::SaveAs => self.save_as(None),
             Command::Close => self.leave_editor(After::CloseEditor, ctx),
             Command::OpenSettings => self.settings_open = true,
+            Command::OpenHelp => self.help_open = true,
         }
     }
 

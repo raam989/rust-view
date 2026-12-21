@@ -41,6 +41,8 @@ pub enum Command {
     Close,
     /// The Settings button at the bottom of the panel.
     OpenSettings,
+    /// The Help button at the bottom of the panel.
+    OpenHelp,
 }
 
 fn aspect_label(a: Aspect) -> String {
@@ -469,6 +471,18 @@ fn options(
     match &mut editor.tool {
         Tool::Straighten { degrees, auto_crop } => {
             ui.label(t("edit.angle"));
+            // Room for the widest value ("-45.0°"), or the row grows the panel every frame.
+            let font = egui::TextStyle::Button.resolve(ui.style());
+            let text_w = |s: &str| {
+                ui.fonts_mut(|f| f.layout_no_wrap(s.to_owned(), font.clone(), egui::Color32::WHITE))
+                    .size()
+                    .x
+            };
+            let pad = ui.spacing().button_padding.x * 2.0;
+            let gap = ui.spacing().item_spacing.x;
+            let value_w = (text_w("-45.0°") + pad).max(ui.spacing().interact_size.x);
+            let reserve = value_w + text_w("0") + pad + gap * 2.0 + 4.0;
+            ui.spacing_mut().slider_width = (ui.available_width() - reserve).max(60.0);
             ui.horizontal(|ui| {
                 ui.add(
                     egui::Slider::new(degrees, -45.0..=45.0)
@@ -532,8 +546,10 @@ pub fn show(
         .show(ui, |ui| {
             crate::ui::credit::panel_footer(ui, palette, *collapsed)
         });
-    if footer.inner {
-        commands.push(Command::OpenSettings);
+    match footer.inner {
+        crate::ui::credit::FooterClick::Settings => commands.push(Command::OpenSettings),
+        crate::ui::credit::FooterClick::Help => commands.push(Command::OpenHelp),
+        crate::ui::credit::FooterClick::None => {}
     }
 
     if *collapsed {

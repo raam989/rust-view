@@ -96,6 +96,21 @@ const GROUPS: &[(&str, &[(&str, &str)])] = &[
     ),
 ];
 
+/// The rows whose keys work only while the editor is closed (the editor uses these keys
+/// for itself or keeps them off; see `viewer::input::handle`).
+const VIEWER_ONLY: &[&str] = &[
+    "help.info",
+    "help.grid",
+    "help.open",
+    "help.search",
+    "help.batch",
+    "help.slideshow",
+    "help.screenshot",
+];
+
+/// The same keys in one line, for the note on top of the editor card.
+const VIEWER_ONLY_KEYS: &str = "W  ⇧W  C  T  I  B  ⌘O  ⌘F";
+
 /// The keys as shown on this platform: words translated, and on Windows / Linux the Mac
 /// signs spelled out (⌘ → Ctrl+, ⌥ → Alt+, ⇧ → Shift+).
 fn keys_text(keys: &str) -> String {
@@ -174,34 +189,72 @@ pub fn show(ctx: &egui::Context, open: &mut bool, search: &mut String, palette: 
                     ui.set_width(WIDTH);
                     let mut any = false;
                     for (title, rows) in GROUPS {
-                        let rows: Vec<(String, String)> = rows
+                        let rows: Vec<(String, String, bool)> = rows
                             .iter()
-                            .map(|(keys, desc)| (keys_text(keys), t(desc)))
-                            .filter(|(keys, desc)| {
+                            .map(|(keys, desc)| {
+                                (keys_text(keys), t(desc), VIEWER_ONLY.contains(desc))
+                            })
+                            .filter(|(keys, desc, _)| {
                                 needle.is_empty()
                                     || desc.to_lowercase().contains(&needle)
                                     || keys.to_lowercase().contains(&needle)
                             })
                             .collect();
-                        if rows.is_empty() {
+                        let note = (*title == "help.sec_editor")
+                            .then(|| (keys_text(VIEWER_ONLY_KEYS), t("help.e_blocked")))
+                            .filter(|(keys, desc)| {
+                                needle.is_empty()
+                                    || desc.to_lowercase().contains(&needle)
+                                    || keys.to_lowercase().contains(&needle)
+                            });
+                        if rows.is_empty() && note.is_none() {
                             continue;
                         }
                         any = true;
                         group(ui, palette, title);
                         card(ui, palette, |ui| {
-                            for (i, (keys, desc)) in rows.iter().enumerate() {
+                            if let Some((keys, desc)) = &note {
+                                ui.horizontal_top(|ui| {
+                                    key_caps(ui, palette, keys);
+                                    ui.add_space(8.0);
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(format!("⚠  {desc}"))
+                                                .size(13.0)
+                                                .color(palette.accent_text),
+                                        )
+                                        .wrap(),
+                                    );
+                                });
+                                if !rows.is_empty() {
+                                    ui.add_space(4.0);
+                                    ui.separator();
+                                    ui.add_space(4.0);
+                                }
+                            }
+                            for (i, (keys, desc, viewer_only)) in rows.iter().enumerate() {
                                 if i > 0 {
                                     ui.add_space(6.0);
                                 }
                                 ui.horizontal_top(|ui| {
                                     key_caps(ui, palette, keys);
                                     ui.add_space(8.0);
-                                    ui.add(
-                                        egui::Label::new(
-                                            RichText::new(desc).size(13.0).color(palette.text),
-                                        )
-                                        .wrap(),
-                                    );
+                                    ui.vertical(|ui| {
+                                        ui.spacing_mut().item_spacing.y = 1.0;
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(desc).size(13.0).color(palette.text),
+                                            )
+                                            .wrap(),
+                                        );
+                                        if *viewer_only {
+                                            ui.label(
+                                                RichText::new(t("help.viewer_only"))
+                                                    .size(11.0)
+                                                    .color(palette.grey),
+                                            );
+                                        }
+                                    });
                                 });
                             }
                         });

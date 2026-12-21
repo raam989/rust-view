@@ -755,6 +755,8 @@
     "e_pick": "Eyedropper; the source for the clone stamp",
     "e_shift": "Lines at 45° steps, square, circle; 15° steps when rotating",
     "e_text": "Apply the text",
+    "e_blocked": "These keys do not work while the editor is open. Close the editor first (E or Esc).",
+    "viewer_only": "Works only with the editor closed",
     "slideshow": "Slideshow (with options / at once)",
     "s_keys": "During a slideshow: pause, step, stop",
     "screenshot": "Screenshot"

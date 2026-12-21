@@ -82,19 +82,30 @@ pub fn block_height() -> f32 {
 
 /// The bottom of the editor panel: Settings, new version, coffee, credit. Collapsed: the
 /// same as icons and "2six". Returns true when Settings was clicked.
-pub fn panel_footer(ui: &mut egui::Ui, palette: &Palette, collapsed: bool) -> bool {
-    let mut settings = false;
+pub fn panel_footer(ui: &mut egui::Ui, palette: &Palette, collapsed: bool) -> FooterClick {
+    let mut click = FooterClick::None;
     ui.add_space(6.0);
     ui.separator();
     ui.add_space(2.0);
     ui.vertical_centered(|ui| {
         ui.spacing_mut().item_spacing.y = 6.0;
         let settings_hint = format!("{}  {}", t("settings.title"), settings_shortcut(ui.ctx()));
+        let help_hint = format!("{}  {}", t("help.title"), help_shortcut());
         if collapsed {
             let icon = egui::Button::new(RichText::new("⚙").size(15.0))
-                .frame(false)
+                .frame(true)
+                .frame_when_inactive(false)
                 .min_size(egui::vec2(28.0, 24.0));
-            settings = ui.add(icon).on_hover_text(settings_hint).clicked();
+            if ui.add(icon).on_hover_text(settings_hint).clicked() {
+                click = FooterClick::Settings;
+            }
+            let icon = egui::Button::new(RichText::new("?").size(15.0))
+                .frame(true)
+                .frame_when_inactive(false)
+                .min_size(egui::vec2(28.0, 24.0));
+            if ui.add(icon).on_hover_text(help_hint).clicked() {
+                click = FooterClick::Help;
+            }
             if crate::update::newer_version().is_some() {
                 let icon = egui::Button::new(RichText::new("↓").color(palette.accent_fg))
                     .fill(palette.accent)
@@ -109,7 +120,8 @@ pub fn panel_footer(ui: &mut egui::Ui, palette: &Palette, collapsed: bool) -> bo
                 }
             }
             let heart = egui::Button::new(RichText::new("♥").size(15.0).color(palette.danger))
-                .frame(false)
+                .frame(true)
+                .frame_when_inactive(false)
                 .min_size(egui::vec2(28.0, 24.0));
             if ui
                 .add(heart)
@@ -122,16 +134,40 @@ pub fn panel_footer(ui: &mut egui::Ui, palette: &Palette, collapsed: bool) -> bo
             ui.label(RichText::new("2six").size(10.0).color(palette.grey));
         } else {
             let row = egui::Button::new(format!("⚙  {}", t("settings.title")))
-                .frame(false)
+                .frame(true)
+                .frame_when_inactive(false)
                 .shortcut_text(RichText::new(settings_shortcut(ui.ctx())).color(palette.grey))
                 .min_size(egui::vec2(ui.available_width(), 26.0));
-            settings = ui.add(row).clicked();
+            if ui.add(row).clicked() {
+                click = FooterClick::Settings;
+            }
+            let row = egui::Button::new(format!("?   {}", t("help.title")))
+                .frame(true)
+                .frame_when_inactive(false)
+                .shortcut_text(RichText::new(help_shortcut()).color(palette.grey))
+                .min_size(egui::vec2(ui.available_width(), 26.0));
+            if ui.add(row).clicked() {
+                click = FooterClick::Help;
+            }
             update_button(ui, palette, BUTTON_WIDTH.min(ui.available_width()));
             coffee_button(ui, palette);
             credit_label(ui, palette);
         }
     });
-    settings
+    click
+}
+
+/// Which footer button was clicked this frame.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum FooterClick {
+    None,
+    Settings,
+    Help,
+}
+
+/// The Help shortcut: "⌘?" on a Mac, "F1" elsewhere.
+fn help_shortcut() -> &'static str {
+    if cfg!(target_os = "macos") { "⌘?" } else { "F1" }
 }
 
 /// "⌘," on a Mac, "Ctrl+," elsewhere.

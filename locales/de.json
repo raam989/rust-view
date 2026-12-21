@@ -755,6 +755,8 @@
     "e_pick": "Pipette; die Quelle beim Kopierstempel",
     "e_shift": "Linien in 45°-Schritten, Quadrat, Kreis; 15°-Schritte beim Drehen",
     "e_text": "Text anwenden",
+    "e_blocked": "Diese Tasten funktionieren nicht, solange der Editor offen ist. Schließe zuerst den Editor (E oder Esc).",
+    "viewer_only": "Funktioniert nur bei geschlossenem Editor",
     "slideshow": "Diashow (mit Optionen / sofort)",
     "s_keys": "Während der Diashow: Pause, Schritt, Stopp",
     "screenshot": "Bildschirmfoto"
