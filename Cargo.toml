@@ -1,0 +1,77 @@
+[package]
+name = "rust-view"
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT"
+description = "Fast image viewer and simple editor"
+repository = "https://github.com/raam989/rust-view"
+publish = false
+
+[dependencies]
+eframe = { version = "0.38", default-features = false, features = [
+    "glow",
+    "default_fonts",
+    "system_fonts",
+    "clipboard",
+    "x11",
+    "wayland",
+] }
+log = "0.4"
+simplelog = "0.12"
+turbojpeg = "1.6"
+image = { version = "0.25", default-features = false, features = [
+    "png",
+    "gif",
+    "bmp",
+    "webp",
+    "tiff",
+    "ico",
+    "tga",
+    "pnm",
+    "qoi",
+    "hdr",
+    "exr",
+    "dds",
+] }
+qcms = "0.3"
+libloading = "0.9"
+resvg = "0.51"
+kamadak-exif = "0.6"
+natord = "1.0"
+unicode-normalization = "0.1"
+serde = { version = "1", features = ["derive"] }
+notify = "9"
+rfd = "0.18"
+serde_json = "1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+winit = { version = "0.30", default-features = false }
+objc2-core-foundation = "0.3"
+objc2-core-graphics = "0.3"
+objc2-image-io = "0.3"
+objc2-foundation = { version = "0.3", features = [
+    "NSAppleEventManager",
+    "NSError",
+    "NSFileManager",
+    "NSAppleEventDescriptor",
+    "NSGeometry",
+    "NSNotification",
+    "NSString",
+    "NSURL",
+] }
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+trash = "5"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[dev-dependencies]
+zune-jpeg = "0.5"
