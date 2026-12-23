@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0.1 (2026-12-23)
+
+Security and release fixes, no new features.
+
+- Verified build: the Mac release is built and attested on GitHub Actions. Check a download
+  with `gh attestation verify Rust-View-1.0.1-Mac.dmg --repo raam989/rust-view`.
+- The disk image has install notes (READ ME FIRST.txt) next to the app.
+- Developer options used by automated checks are no longer part of released builds (some of
+  them could change files).
+- Video: libmpv is loaded only from the Homebrew and MacPorts folders (/opt/homebrew/lib,
+  /usr/local/lib, /opt/local/lib); the log shows which one was used.
+- Command line: `--help` and `--version`, errors for unknown options, `--` before file names
+  that start with a dash.
+
 ## 1.0.0 (2026-12-21)
 
 First public release, for Mac (Apple Silicon, macOS 11 or newer).

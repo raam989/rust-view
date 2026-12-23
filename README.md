@@ -92,7 +92,8 @@ with an English, Hungarian and German interface.
 Then start Rust-View as any other app.
 
 **Why the command?** The app is not notarized by Apple (that needs a paid developer account),
-so macOS blocks it on the first start ("cannot be opened" or "damaged"). The command removes
+so macOS blocks it on the first start ("Apple could not verify Rust-View is free of malware…",
+or "damaged"), and System Settings offers no "Open Anyway" button for it. The command removes
 the download mark from Rust-View only, which tells macOS that you trust it. Repeat it after
 installing a new version.
 
@@ -262,9 +263,10 @@ eszközök. Rustban készült, a felülete angol, magyar és német.
 Ezután úgy indul, mint bármelyik másik app.
 
 **Miért kell a parancs?** Az appot nem hitelesítette az Apple (ehhez fizetős fejlesztői fiók
-kell), ezért a macOS első indításkor letiltja ("nem nyitható meg" vagy "sérült"). A parancs csak
-a Rust-View-ról veszi le a letöltés jelölését, ezzel jelzed a macOS-nek, hogy megbízol benne. Új
-verzió telepítése után ismételd meg.
+kell), ezért a macOS első indításkor letiltja ("Az Apple nem tudta ellenőrizni, hogy a(z)
+„Rust-View” mentes…", vagy "sérült"), és a Rendszerbeállításokban sincs hozzá "Megnyitás
+mindenképp" gomb. A parancs csak a Rust-View-ról veszi le a letöltés jelölését, ezzel jelzed a
+macOS-nek, hogy megbízol benne. Új verzió telepítése után ismételd meg.
 
 <details>
 <summary><b>Telepítés scripttel</b></summary>

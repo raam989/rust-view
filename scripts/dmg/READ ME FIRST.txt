@@ -1,0 +1,40 @@
+Rust-View: how to install
+=========================
+
+1. Drag Rust-View into the Applications folder (in this window).
+2. Before the first start, open Terminal (Applications > Utilities) and run this once:
+
+   xattr -cr /Applications/Rust-View.app
+
+3. Start Rust-View as any other app.
+
+Why the command? The app is not notarized by Apple (that needs a paid developer account), so
+macOS blocks it on the first start ("Apple could not verify Rust-View is free of malware...",
+or "damaged"), and System Settings offers no "Open Anyway" button for it. The command removes
+the download mark from Rust-View only. Run it again after installing a new version.
+
+Video and sound need libmpv: brew install mpv (https://brew.sh). Images work without it.
+
+More: https://github.com/raam989/rust-view
+
+
+Rust-View: telepítés
+====================
+
+1. Húzd a Rust-View-t az Applications (Alkalmazások) mappába (ebben az ablakban).
+2. Az első indítás előtt nyisd meg a Terminált (Alkalmazások > Segédprogramok), és futtasd le
+   ezt egyszer:
+
+   xattr -cr /Applications/Rust-View.app
+
+3. Ezután úgy indul, mint bármelyik másik app.
+
+Miért kell a parancs? Az appot nem hitelesítette az Apple (ehhez fizetős fejlesztői fiók kell),
+ezért a macOS első indításkor letiltja ("Az Apple nem tudta ellenőrizni, hogy a(z) „Rust-View”
+mentes...", vagy "sérült"), és a Rendszerbeállításokban sincs hozzá "Megnyitás mindenképp" gomb.
+A parancs csak a Rust-View-ról veszi le a letöltés jelölését. Új verzió telepítése után futtasd
+le újra.
+
+Videóhoz és hanghoz libmpv kell: brew install mpv (https://brew.sh). A képek nélküle is működnek.
+
+Bővebben: https://github.com/raam989/rust-view

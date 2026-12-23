@@ -108,7 +108,7 @@ fi
 $SUDO ditto "$APP_SRC" "$TARGET"
 $SUDO xattr -cr "$TARGET"
 
-if ! command -v mpv >/dev/null 2>&1 && [ ! -e /opt/homebrew/lib/libmpv.dylib ] && [ ! -e /usr/local/lib/libmpv.dylib ]; then
+if ! command -v mpv >/dev/null 2>&1 && [ ! -e /opt/homebrew/lib/libmpv.dylib ] && [ ! -e /usr/local/lib/libmpv.dylib ] && [ ! -e /opt/local/lib/libmpv.dylib ]; then
     echo "Note: video playback needs libmpv:  brew install mpv"
     echo "Megjegyzés: a videóhoz libmpv kell:  brew install mpv"
 fi
