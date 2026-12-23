@@ -21,6 +21,10 @@
   Version 1.0 · macOS 11 or newer (Apple Silicon) · Free and open source (MIT)
 </p>
 
+<p align="center">
+  <a href="https://rustyard.store/apps/rust-view/"><img src="https://rustyard.store/badge.svg" alt="Listed on Rustyard"></a>
+</p>
+
 # Rust-View
 
 A fast image viewer and simple editor in the spirit of IrfanView. It opens photos in a blink,
