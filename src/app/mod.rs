@@ -2,7 +2,9 @@
 
 mod batch_dialog;
 mod bench;
+#[cfg(feature = "dev-tools")]
 mod dev;
+mod dev_options;
 mod edit;
 mod exe_icons;
 mod exif_date;
@@ -18,8 +20,7 @@ mod slideshow;
 mod window_fit;
 
 use bench::BenchRun;
-pub use dev::DevOptions;
-use dev::INJECTED;
+pub use dev_options::DevOptions;
 
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
@@ -101,6 +102,7 @@ pub struct RustViewApp {
     to_warm: Vec<PathBuf>,
     dev: DevOptions,
     /// Frame at which the screenshot was requested; set to done by the callback.
+    #[cfg(feature = "dev-tools")]
     screenshot_state: Option<(u32, std::sync::Arc<std::sync::atomic::AtomicBool>)>,
     /// Video and audio playback (mpv, loaded when the first video comes near).
     video: Video,
@@ -211,6 +213,7 @@ impl RustViewApp {
             frames: 0,
             to_warm: Vec::new(),
             dev,
+            #[cfg(feature = "dev-tools")]
             screenshot_state: None,
             media_file_size: wanted_size,
             video,
@@ -948,9 +951,12 @@ const NARROW_WINDOW: f32 = 700.0;
 
 impl eframe::App for RustViewApp {
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
-        if let Ok(mut events) = INJECTED.lock() {
+        #[cfg(feature = "dev-tools")]
+        if let Ok(mut events) = dev::INJECTED.lock() {
             raw_input.events.append(&mut events);
         }
+        #[cfg(not(feature = "dev-tools"))]
+        let _ = raw_input;
     }
 
     fn on_exit(&mut self, gl: Option<&eframe::glow::Context>) {
@@ -1109,6 +1115,7 @@ impl eframe::App for RustViewApp {
         {
             self.run(action, &ctx);
         }
+        #[cfg(feature = "dev-tools")]
         self.dev_pump(&ctx);
         self.request_full_resolution_if_needed(frame);
         self.request_frames_if_needed();
@@ -1156,6 +1163,7 @@ impl eframe::App for RustViewApp {
         self.update_title(&ctx);
         self.slideshow_step(&ctx, painted.as_ref());
         self.run_pending_print();
+        #[cfg(feature = "dev-tools")]
         self.screenshot_step(&ctx, painted.is_some() || self.wanted.is_none());
         if self.bench.is_some() {
             self.bench_step(&ctx, painted);

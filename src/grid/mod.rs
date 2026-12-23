@@ -58,6 +58,7 @@ pub enum Exit {
 }
 
 /// "3-7" -> (3, 7) (developer actions).
+#[cfg(feature = "dev-tools")]
 fn range_arg(text: &str) -> Option<(usize, usize)> {
     let (a, b) = text.split_once('-')?;
     Some((a.parse().ok()?, b.parse().ok()?))
@@ -184,6 +185,7 @@ impl GridState {
 
     /// Developer actions (`--action grid-size:N`, `grid-end`, `grid-home`, `grid-focus:N`,
     /// `grid-down:N`). Returns false for an unknown name.
+    #[cfg(feature = "dev-tools")]
     pub fn dev_command(&mut self, name: &str, paths: &[PathBuf]) -> bool {
         let len = paths.len();
         let number = |s: &str| s.parse::<usize>().ok();
@@ -920,6 +922,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "dev-tools")]
     fn dev_commands_move_the_focus() {
         let fifty: Vec<PathBuf> = (0..50).map(|i| PathBuf::from(format!("f{i}"))).collect();
         let mut g = GridState::new(None, 160);

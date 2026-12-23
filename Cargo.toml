@@ -8,6 +8,12 @@ description = "Fast image viewer and simple editor"
 repository = "https://github.com/raam989/rust-view"
 publish = false
 
+[features]
+# Developer options for the automated checks (`--action`, `--screenshot`, `--settings`,
+# `--window-size`, `--update-test`, `--bench-open-event`, `RUSTVIEW_LIBMPV`). Some of them
+# change files, so released builds leave them out.
+dev-tools = []
+
 [dependencies]
 eframe = { version = "0.38", default-features = false, features = [
     "glow",

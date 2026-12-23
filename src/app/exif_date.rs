@@ -2,11 +2,15 @@
 
 use std::path::PathBuf;
 
+#[cfg(feature = "dev-tools")]
 use eframe::egui;
 
 use super::RustViewApp;
+#[cfg(feature = "dev-tools")]
 use crate::files::batch::DateJob;
-use crate::meta::dates::{Civil, Edit, Field};
+use crate::meta::dates::Civil;
+#[cfg(feature = "dev-tools")]
+use crate::meta::dates::{Edit, Field};
 use crate::ui::exif_date_dialog::ExifDateDialog;
 
 /// How many files' dates the dialog reads for its preview.
@@ -28,6 +32,7 @@ pub(super) fn now_local() -> Civil {
 }
 
 /// "+1h", "-2d", "+1h30m", "90s": a signed shift in seconds (developer actions).
+#[cfg(any(test, feature = "dev-tools"))]
 pub fn parse_shift(text: &str) -> Option<i64> {
     let (sign, rest) = match text.as_bytes().first()? {
         b'-' => (-1, &text[1..]),
@@ -88,6 +93,7 @@ impl RustViewApp {
     /// Developer actions: `exif-date-dialog`, `exif-date-dialog-shift:+1h`,
     /// `exif-date-shift:+1h`, `exif-date-set:2024-05-01 12:00:00` (the last two do it at
     /// once, on the shown file or the selection: copies of images only!).
+    #[cfg(feature = "dev-tools")]
     pub(super) fn dev_exif_date(&mut self, name: &str, ctx: &egui::Context) -> bool {
         let edit_of = |arg: &str, shift: bool| -> Option<Edit> {
             if shift {

@@ -13,7 +13,7 @@ fn candidates() -> Vec<String> {
     if cfg!(target_os = "macos") {
         list.push("/opt/homebrew/lib/libmpv.2.dylib".into());
         list.push("/usr/local/lib/libmpv.2.dylib".into());
-        list.push("libmpv.2.dylib".into());
+        list.push("/opt/local/lib/libmpv.2.dylib".into());
     } else if cfg!(target_os = "windows") {
         list.push("libmpv-2.dll".into());
         list.push("mpv-2.dll".into());

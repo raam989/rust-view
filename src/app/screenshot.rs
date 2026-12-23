@@ -118,6 +118,7 @@ impl RustViewApp {
     }
 
     /// Developer action `screenshot-dialog`: opens the window, nothing is captured.
+    #[cfg(feature = "dev-tools")]
     pub(super) fn dev_screenshot(&mut self, name: &str) -> bool {
         if name != "screenshot-dialog" {
             return false;

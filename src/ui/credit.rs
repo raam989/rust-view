@@ -167,7 +167,11 @@ pub enum FooterClick {
 
 /// The Help shortcut: "⌘?" on a Mac, "F1" elsewhere.
 fn help_shortcut() -> &'static str {
-    if cfg!(target_os = "macos") { "⌘?" } else { "F1" }
+    if cfg!(target_os = "macos") {
+        "⌘?"
+    } else {
+        "F1"
+    }
 }
 
 /// "⌘," on a Mac, "Ctrl+," elsewhere.

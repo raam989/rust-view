@@ -589,6 +589,7 @@ impl RustViewApp {
 
     /// Developer action `save-as:png` (webp, tiff, bmp, jpg): saves the shown image next to
     /// the source as "NAME-saved.EXT" without a dialog, with the settings' EXIF choice.
+    #[cfg(feature = "dev-tools")]
     pub(super) fn dev_save_as(&mut self, name: &str) -> bool {
         let Some(ext) = name.strip_prefix("save-as:") else {
             return false;

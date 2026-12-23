@@ -165,10 +165,11 @@ impl Mpv {
     /// Loads libmpv from the first path that works and creates an initialized player.
     /// `options` are set before initialization (name, value).
     pub fn load(candidates: &[String], options: &[(&str, &str)]) -> Result<Self, String> {
-        let lib = candidates
+        let (path, lib) = candidates
             .iter()
-            .find_map(|p| unsafe { Library::new(p) }.ok())
-            .ok_or_else(|| "libmpv not found".to_owned())?;
+            .find_map(|p| Some((p, unsafe { Library::new(p) }.ok()?)))
+            .ok_or_else(|| format!("libmpv not found (tried {})", candidates.join(", ")))?;
+        log::info!("libmpv loaded from {path}");
         let api = Arc::new(Api::load(lib)?);
         let handle = unsafe { (api.create)() };
         if handle.is_null() {

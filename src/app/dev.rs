@@ -1,7 +1,6 @@
 //! Developer actions and screenshots (`--action`, `--screenshot`, `--window-size`): what the
 //! automated checks drive. None of this runs in a normal start.
 
-use std::path::PathBuf;
 use std::time::Instant;
 
 use eframe::egui;
@@ -13,27 +12,6 @@ use crate::viewer::input::Action;
 /// Mouse events made by developer actions (`click-window:FX,FY`), given to egui before the
 /// next frame like real input.
 pub(super) static INJECTED: std::sync::Mutex<Vec<egui::Event>> = std::sync::Mutex::new(Vec::new());
-
-/// Developer options for checking the UI without a human (see `--screenshot`).
-#[derive(Default)]
-pub struct DevOptions {
-    pub screenshot: Option<PathBuf>,
-    pub open_settings: bool,
-    /// `--window-size WxH` (points).
-    pub window_size: Option<[f32; 2]>,
-    /// Actions to run once the first image is on screen (`--action`).
-    pub actions: Vec<String>,
-    /// Time of the last action (the screenshot waits for dialogs to fade in).
-    pub last_action: Option<Instant>,
-}
-
-impl DevOptions {
-    /// Any developer option is on (`--screenshot`, `--action`, `--settings`): such a run never
-    /// writes the user's settings.
-    pub fn is_dev_run(&self) -> bool {
-        self.screenshot.is_some() || !self.actions.is_empty() || self.open_settings
-    }
-}
 
 /// Developer action `scroll-cmd:DY`: a smooth (pixel) scroll of DY points with ⌘ held, over
 /// the middle of the window, as Logi Options+ or a trackpad would send it.

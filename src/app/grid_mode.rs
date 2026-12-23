@@ -83,6 +83,7 @@ impl RustViewApp {
             keyboard,
         );
         let tile = grid.tile;
+        #[cfg(feature = "dev-tools")]
         let settled = grid.settled;
         match exit {
             Some(Exit::Open(path)) => self.close_grid(Some(path)),
@@ -120,16 +121,19 @@ impl RustViewApp {
             self.settings.save();
         }
         self.search_grid_sync();
+        #[cfg(feature = "dev-tools")]
         self.dev_pump(ctx);
         self.settings_ui(ctx);
         self.files_ui(ctx);
         self.poll_background(ctx);
         self.update_title(ctx);
+        #[cfg(feature = "dev-tools")]
         self.screenshot_step(ctx, settled && self.grid_op.is_none());
         self.run_pending_print();
     }
 
     /// Developer actions of the grid (see `GridState::dev_command`).
+    #[cfg(feature = "dev-tools")]
     pub(super) fn dev_grid_action(&mut self, name: &str, ctx: &egui::Context) -> bool {
         if self.dev_grid_op(name, ctx) {
             return true;

@@ -5,6 +5,7 @@ mod batch;
 mod bench;
 mod cache;
 mod capture;
+mod cli;
 mod decode;
 mod default_viewer;
 mod editor;
@@ -43,83 +44,33 @@ pub(crate) fn test_data() -> std::path::PathBuf {
     }
 }
 
-use std::path::PathBuf;
-
 use bench::Bench;
 
-/// Parsed command line options.
-struct Args {
-    /// Files given on the command line (only the first is shown for now).
-    files: Vec<PathBuf>,
-    /// `--bench`: print startup timings after the first frame, then quit.
-    bench: bool,
-    /// `--bench-paging N`: also page forward N times and print paging times.
-    bench_paging: usize,
-    /// `--bench-open-event`: the file arrives through `open_queue`, like the Finder's Apple Event.
-    bench_open_event: bool,
-    /// `--background`: do not take the focus (automated checks).
-    background: bool,
-    /// Developer options for checking the UI (`--screenshot FILE`, `--settings`, `--action NAME`).
-    pub dev: app::DevOptions,
-}
-
-fn parse_args() -> Args {
-    let mut files = Vec::new();
-    let mut bench = false;
-    let mut bench_paging = 0;
-    let mut background = false;
-    let mut bench_open_event = false;
-    let mut dev = app::DevOptions::default();
-    let mut args = std::env::args_os().skip(1);
-    while let Some(arg) = args.next() {
-        if arg == "--bench" {
-            bench = true;
-        } else if arg == "--bench-open-event" {
-            bench_open_event = true;
-        } else if arg == "--background" {
-            background = true;
-        } else if arg == "--screenshot" {
-            dev.screenshot = args.next().map(PathBuf::from);
-        } else if arg == "--window-size" {
-            // Developer help: window size in points, e.g. 700x600 (narrow toolbar checks).
-            dev.window_size = args.next().and_then(|a| {
-                let a = a.to_string_lossy().into_owned();
-                let (w, h) = a.split_once('x')?;
-                Some([w.parse().ok()?, h.parse().ok()?])
-            });
-        } else if arg == "--update-test" {
-            // Developer check: pretend to be 0.0.0, so the real public release counts as newer.
-            update::TEST.store(true, std::sync::atomic::Ordering::Relaxed);
-        } else if arg == "--settings" {
-            dev.open_settings = true;
-        } else if arg == "--action" {
-            dev.actions
-                .extend(args.next().map(|a| a.to_string_lossy().into_owned()));
-        } else if arg == "--bench-paging" {
-            bench = true;
-            bench_paging = args
-                .next()
-                .and_then(|n| n.to_str()?.parse().ok())
-                .unwrap_or(20);
-        } else if arg.to_string_lossy().starts_with("-psn_") {
-            // Old macOS process serial number argument, ignore.
-        } else {
-            files.push(PathBuf::from(arg));
-        }
-    }
-    Args {
-        files,
-        bench,
-        bench_paging,
-        bench_open_event,
-        background,
-        dev,
-    }
-}
+/// Marks a `dev-tools` binary: `bundle_mac.py --release` refuses one that contains it.
+#[cfg(feature = "dev-tools")]
+#[used]
+static DEV_TOOLS_MARKER: [u8; 26] = *b"RUSTVIEW-DEV-TOOLS-BUILD-1";
 
 fn main() -> eframe::Result {
+    let args = match cli::parse(std::env::args_os().skip(1)) {
+        cli::Parsed::Run(args) => args,
+        cli::Parsed::Help => {
+            print!("{}", cli::help());
+            std::process::exit(0);
+        }
+        cli::Parsed::Version => {
+            print!("{}", cli::version());
+            std::process::exit(0);
+        }
+        cli::Parsed::Error(message) => {
+            eprintln!("rust-view: {message}");
+            std::process::exit(2);
+        }
+    };
     let bench = Bench::start();
-    let args = parse_args();
+    if args.update_test {
+        update::TEST.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
 
     logging::init();
     log::info!(

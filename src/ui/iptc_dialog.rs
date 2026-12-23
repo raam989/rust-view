@@ -159,6 +159,7 @@ impl IptcDialog {
     }
 
     /// Developer view: the batch window with the title ticked and the keyword mode "add".
+    #[cfg(feature = "dev-tools")]
     pub fn dev_batch_demo(&mut self) {
         self.change[0] = true;
         self.text[0] = "Teszt cím".into(); // unicode sample

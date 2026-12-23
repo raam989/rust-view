@@ -214,6 +214,7 @@ impl ExifDateDialog {
     }
 
     /// Developer view: set the inputs.
+    #[cfg(any(test, feature = "dev-tools"))]
     pub fn dev_set(&mut self, edit: Edit) {
         match edit {
             Edit::Set(c) => {

@@ -456,6 +456,7 @@ impl RustViewApp {
     }
 
     /// Developer actions of the grid operations. Returns false for an unknown name.
+    #[cfg(feature = "dev-tools")]
     pub(super) fn dev_grid_op(&mut self, name: &str, ctx: &egui::Context) -> bool {
         let turn = |o| GridAction::Turn(o);
         let (action, dir) = match name {

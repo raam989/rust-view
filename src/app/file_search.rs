@@ -134,6 +134,7 @@ impl RustViewApp {
     }
 
     /// Developer actions: `search-dialog`, `search:PATTERN`, `search-back`.
+    #[cfg(feature = "dev-tools")]
     pub(super) fn dev_search(&mut self, name: &str) -> bool {
         if name == "search-dialog" {
             self.search_action();

@@ -66,6 +66,7 @@ impl FormatChoice {
     }
 
     /// From a short name ("jpg", "png"...), for the developer actions.
+    #[cfg(feature = "dev-tools")]
     pub fn from_name(name: &str) -> Option<Self> {
         Some(match name.to_lowercase().as_str() {
             "keep" => Self::Keep,

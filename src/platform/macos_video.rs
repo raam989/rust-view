@@ -5,12 +5,13 @@ use std::sync::OnceLock;
 
 use libloading::Library;
 
-/// Places to look for libmpv, in order.
+/// Places to look for libmpv, in order: absolute paths only. A bare name would be resolved
+/// on the system's own search paths, and could load a library from an unexpected place.
 pub fn libmpv_candidates() -> Vec<String> {
     vec![
         "/opt/homebrew/lib/libmpv.2.dylib".into(),
         "/usr/local/lib/libmpv.2.dylib".into(),
-        "libmpv.2.dylib".into(),
+        "/opt/local/lib/libmpv.2.dylib".into(),
     ]
 }
 
@@ -27,4 +28,16 @@ pub extern "C" fn gl_proc_address(_ctx: *mut c_void, name: *const c_char) -> *mu
     unsafe { lib.get::<*mut c_void>(name) }
         .map(|s| *s)
         .unwrap_or(std::ptr::null_mut())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn libmpv_candidates_are_absolute() {
+        let list = super::libmpv_candidates();
+        assert!(!list.is_empty());
+        for path in list {
+            assert!(std::path::Path::new(&path).is_absolute(), "{path}");
+        }
+    }
 }

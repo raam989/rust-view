@@ -323,6 +323,7 @@ impl EffectState {
     }
 
     /// Work is going on, or the first preview is not there yet (screenshots wait for it).
+    #[cfg(feature = "dev-tools")]
     pub fn pending(&self) -> bool {
         self.texture.is_none()
             || self.building.is_some()

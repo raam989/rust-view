@@ -108,6 +108,7 @@ impl RustViewApp {
 
     /// Developer actions: `print-dialog` (opens our window), `print-pdf:FILE` (the same
     /// print operation without any window, saved as a PDF; never opens the print panel).
+    #[cfg(feature = "dev-tools")]
     pub(super) fn dev_print(&mut self, name: &str) -> bool {
         let pdf = name.strip_prefix("print-pdf:");
         if name != "print-dialog" && pdf.is_none() {

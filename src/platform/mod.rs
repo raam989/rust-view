@@ -38,9 +38,11 @@ pub fn decode_with_system(
 }
 
 /// Places to look for libmpv, in order. Empty: video is not supported on this system yet.
-/// `RUSTVIEW_LIBMPV=/path/to/libmpv` overrides the search (an unusual install, or testing
-/// the "mpv missing" screen with a wrong path).
+/// In a `dev-tools` build `RUSTVIEW_LIBMPV=/path/to/libmpv` overrides the search (testing the
+/// "mpv missing" screen with a wrong path). Released builds ignore it: an environment
+/// variable must not make the app load any library.
 pub fn libmpv_candidates() -> Vec<String> {
+    #[cfg(feature = "dev-tools")]
     if let Ok(path) = std::env::var("RUSTVIEW_LIBMPV") {
         return vec![path];
     }

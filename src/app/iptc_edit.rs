@@ -3,12 +3,15 @@
 
 use std::path::{Path, PathBuf};
 
+#[cfg(feature = "dev-tools")]
 use eframe::egui;
 
 use super::RustViewApp;
+#[cfg(feature = "dev-tools")]
 use crate::files::batch::IptcJob;
 use crate::i18n::t;
 use crate::meta::iptc::Iptc;
+#[cfg(feature = "dev-tools")]
 use crate::meta::iptc_write::{IptcEdit, KeywordMode, parse_keywords};
 use crate::ui::iptc_dialog::IptcDialog;
 use crate::ui::toast::Toast;
@@ -62,6 +65,7 @@ impl RustViewApp {
     /// Developer actions: `iptc-dialog` (opens the window), `iptc-batch-dialog-demo` (the
     /// window for several files, title ticked, keywords "add"), `iptc-demo` (writes fixed
     /// test values at once to the shown image or the selection: copies of images only!).
+    #[cfg(feature = "dev-tools")]
     pub(super) fn dev_iptc(&mut self, name: &str, ctx: &egui::Context) -> bool {
         match name {
             "iptc-dialog" => self.iptc_action(),

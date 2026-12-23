@@ -3,12 +3,15 @@
 
 use std::path::PathBuf;
 
+#[cfg(feature = "dev-tools")]
 use eframe::egui;
 
 use super::RustViewApp;
 use super::grid_ops::{Done, Kind};
 use crate::batch::convert::{self, ConvertSummary};
-use crate::batch::options::{BatchSettings, FormatChoice, Mode, ResizeChoice};
+use crate::batch::options::{BatchSettings, Mode};
+#[cfg(feature = "dev-tools")]
+use crate::batch::options::{FormatChoice, ResizeChoice};
 use crate::batch::pattern::{self, RenameSummary};
 use crate::editor::effect_tool::EffectSettings;
 use crate::editor::effects::Effect;
@@ -173,6 +176,7 @@ impl RustViewApp {
     /// Developer actions: `batch-dialog`, `batch-dialog-rename-demo`,
     /// `batch-convert:FMT:LONGSIDE[:SUBFOLDER]` (FMT: keep, jpg, png, webp, tiff, bmp;
     /// LONGSIDE 0: no resize; SUBFOLDER default "converted", empty: the source folder), `batch-rename:PATTERN`. The last two run at once, without the window.
+    #[cfg(feature = "dev-tools")]
     pub(super) fn dev_batch(&mut self, name: &str, ctx: &egui::Context) -> bool {
         match name {
             "batch-dialog" => self.batch_action(),

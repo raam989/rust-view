@@ -80,6 +80,7 @@ pub fn check_in_background() {
 }
 
 /// Developer demo (`--action update-demo`): pretend the check found `version`.
+#[cfg(feature = "dev-tools")]
 pub fn pretend_newer(version: &str) {
     if let Ok(mut newer) = NEWER.lock() {
         *newer = Some(version.to_owned());

@@ -491,6 +491,7 @@ impl RustViewApp {
 
     /// Developer action `slideshow-demo[:N]`: 0.5 s per image, N switches (default 8), then
     /// quits; the log has the switch times. Not saved to settings.json.
+    #[cfg(feature = "dev-tools")]
     pub(super) fn dev_slideshow(&mut self, name: &str, ctx: &egui::Context) -> bool {
         let Some(rest) = name.strip_prefix("slideshow-demo") else {
             return false;

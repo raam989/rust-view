@@ -5,7 +5,8 @@ Usage: python3 scripts/bundle_mac.py [--out DIR] [--no-build] [--release]
 Default output: tesztelni/build/Rust-View Dev.app in the development repository,
 target/bundle/ in the public one (a local test build with its own name and bundle id, so it
 is not mixed up with an installed Rust-View).
---release builds the real Rust-View.app (used for releases).
+--release builds the real Rust-View.app (used for releases), without the developer options;
+the local test build has them (cargo feature dev-tools, for the automated checks).
 """
 
 import argparse
@@ -26,6 +27,8 @@ APP_NAME = "Rust-View"
 DEV_BUNDLE_ID = BUNDLE_ID + ".dev"
 DEV_APP_NAME = APP_NAME + " Dev"
 ICON = ROOT / "assets" / "icon" / "Rust-View.icns"
+# Only a binary built with the dev-tools feature contains this (src/main.rs).
+DEV_TOOLS_MARKER = b"RUSTVIEW-DEV-TOOLS-BUILD-1"
 
 
 def cargo_version() -> str:
@@ -75,12 +78,23 @@ def main() -> int:
     bundle_id = BUNDLE_ID if args.release else DEV_BUNDLE_ID
 
     if not args.no_build:
-        subprocess.run(["cargo", "build", "--release"], cwd=DEV, check=True)
+        cmd = ["cargo", "build", "--release", "--locked"]
+        if not args.release:
+            cmd += ["--features", "dev-tools"]
+        subprocess.run(cmd, cwd=DEV, check=True)
 
     binary = DEV / "target" / "release" / "rust-view"
     if not binary.exists():
         print(f"Missing binary: {binary}", file=sys.stderr)
         return 1
+    has_dev_tools = DEV_TOOLS_MARKER in binary.read_bytes()
+    if args.release and has_dev_tools:
+        print("The binary has the developer options (dev-tools): "
+              "build it without them, or leave out --no-build.", file=sys.stderr)
+        return 1
+    if not args.release and not has_dev_tools:
+        print("Warning: the binary has no developer options; "
+              "the automated checks will not work with it.", file=sys.stderr)
 
     args.out.mkdir(parents=True, exist_ok=True)
     app = args.out / f"{name}.app"
