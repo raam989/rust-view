@@ -80,20 +80,36 @@ with an English, Hungarian and German interface.
 
 ## Install on Mac
 
-1. From the [latest release](https://github.com/raam989/rust-view/releases/latest), download
-   `Rust-View-…-Mac.dmg` and `install_mac.sh` into your Downloads folder.
-2. Open Terminal and run:
+1. Download `Rust-View-…-Mac.dmg` from the
+   [latest release](https://github.com/raam989/rust-view/releases/latest).
+2. Open it and drag **Rust-View** into **Applications**.
+3. Before the first start, open Terminal and run this once:
 
    ```bash
-   bash ~/Downloads/install_mac.sh
+   xattr -cr /Applications/Rust-View.app
    ```
 
-   It copies the app to Applications, removes the quarantine flag and starts it.
+Then start Rust-View as any other app.
 
-**Why the script?** The app is not notarized by Apple (that needs a paid developer account),
-so macOS would block it on the first start ("cannot be opened" or "damaged"). The script tells
-macOS that you trust it. By hand: open the dmg, drag Rust-View into Applications, then run
-`xattr -cr /Applications/Rust-View.app` in Terminal.
+**Why the command?** The app is not notarized by Apple (that needs a paid developer account),
+so macOS blocks it on the first start ("cannot be opened" or "damaged"). The command removes
+the download mark from Rust-View only, which tells macOS that you trust it. Repeat it after
+installing a new version.
+
+<details>
+<summary><b>Install with a script instead</b></summary>
+
+Download `install_mac.sh` from the same page too, keep both files in your Downloads folder, and
+run:
+
+```bash
+bash ~/Downloads/install_mac.sh
+```
+
+It copies the app to Applications, replaces an older version, runs the command above and starts
+the app.
+
+</details>
 
 **Video and audio** need libmpv: `brew install mpv` ([Homebrew](https://brew.sh)). Images
 work without it.
@@ -234,20 +250,36 @@ eszközök. Rustban készült, a felülete angol, magyar és német.
 
 ## Telepítés Macre
 
-1. A [legfrissebb kiadásból](https://github.com/raam989/rust-view/releases/latest) töltsd le
-   a `Rust-View-…-Mac.dmg` és az `install_mac.sh` fájlt a Letöltések mappába.
-2. Nyisd meg a Terminált, és futtasd:
+1. Töltsd le a `Rust-View-…-Mac.dmg` fájlt a
+   [legfrissebb kiadásból](https://github.com/raam989/rust-view/releases/latest).
+2. Nyisd meg, és húzd a **Rust-View**-t az **Alkalmazások** (Applications) mappába.
+3. Az első indítás előtt nyisd meg a Terminált, és futtasd le ezt egyszer:
 
    ```bash
-   bash ~/Downloads/install_mac.sh
+   xattr -cr /Applications/Rust-View.app
    ```
 
-   Bemásolja az appot az Alkalmazások mappába, leveszi a karantén jelölést, és elindítja.
+Ezután úgy indul, mint bármelyik másik app.
 
-**Miért kell a script?** Az appot nem hitelesítette az Apple (ehhez fizetős fejlesztői fiók
-kell), ezért a macOS első indításkor letiltaná ("nem nyitható meg" vagy "sérült"). A script
-jelzi a macOS-nek, hogy megbízol benne. Kézzel: nyisd meg a dmg-t, húzd a Rust-View-t az
-Alkalmazások mappába, majd a Terminálban: `xattr -cr /Applications/Rust-View.app`.
+**Miért kell a parancs?** Az appot nem hitelesítette az Apple (ehhez fizetős fejlesztői fiók
+kell), ezért a macOS első indításkor letiltja ("nem nyitható meg" vagy "sérült"). A parancs csak
+a Rust-View-ról veszi le a letöltés jelölését, ezzel jelzed a macOS-nek, hogy megbízol benne. Új
+verzió telepítése után ismételd meg.
+
+<details>
+<summary><b>Telepítés scripttel</b></summary>
+
+Ugyanonnan töltsd le az `install_mac.sh` fájlt is, mindkettő maradjon a Letöltések mappában, majd
+futtasd:
+
+```bash
+bash ~/Downloads/install_mac.sh
+```
+
+Bemásolja az appot az Alkalmazások mappába, lecseréli a régi verziót, lefuttatja a fenti
+parancsot, és elindítja az appot.
+
+</details>
 
 **Videóhoz és hanghoz** libmpv kell: `brew install mpv` ([Homebrew](https://brew.sh)). A
 képek nélküle is működnek.
