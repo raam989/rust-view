@@ -31,6 +31,8 @@ A fast image viewer and simple editor in the spirit of IrfanView. It opens photo
 pages through a folder without waiting, and keeps the everyday tools at hand. Written in Rust,
 with an English, Hungarian and German interface.
 
+More about the app: [raam989.github.io](https://raam989.github.io/apps/rust-view/)
+
 ## Highlights
 
 - **Instant viewing.** The first image is on screen in about 0.2 s, and paging is immediate
@@ -196,6 +198,8 @@ licenses: [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 Gyors képnézegető és egyszerű képszerkesztő az IrfanView szellemében. Egy szempillantás alatt
 megnyitja a fotókat, várakozás nélkül lapoz a mappában, és kéznél vannak a mindennapi
 eszközök. Rustban készült, a felülete angol, magyar és német.
+
+Bővebben az appról: [raam989.github.io](https://raam989.github.io/hu/apps/rust-view/)
 
 **Letöltés:** [legfrissebb Mac verzió](https://github.com/raam989/rust-view/releases/latest)
 (macOS 11 vagy újabb, Apple Silicon). A Windows és Linux verzió készül.
