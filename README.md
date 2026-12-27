@@ -50,8 +50,13 @@ More about the app: [raam989.github.io](https://raam989.github.io/apps/rust-view
 
 <table>
   <tr>
-    <td width="33%" align="center"><a href="assets/screenshots/pixelate.jpg"><img src="assets/screenshots/pixelate.jpg" alt="Pixelate an area"></a><br><sub>Pixelate an area</sub></td>
-    <td width="33%" align="center"><a href="assets/screenshots/adjust.jpg"><img src="assets/screenshots/adjust.jpg" alt="Brightness, contrast, saturation"></a><br><sub>Brightness, contrast, saturation</sub></td>
+    <td width="33%" align="center"><a href="assets/screenshots/viewer.jpg"><img src="assets/screenshots/viewer.jpg" alt="Viewer with folder slider and info panel"></a><br><sub>Viewer with folder slider and info panel</sub></td>
+    <td width="33%" align="center"><a href="assets/screenshots/compare.jpg"><img src="assets/screenshots/compare.jpg" alt="Two pictures side by side"></a><br><sub>Two pictures side by side</sub></td>
+    <td width="33%" align="center"><a href="assets/screenshots/grid.jpg"><img src="assets/screenshots/grid.jpg" alt="Thumbnail grid with favourites and rejects"></a><br><sub>Thumbnail grid with favourites and rejects</sub></td>
+  </tr>
+  <tr>
+    <td width="33%" align="center"><a href="assets/screenshots/pixelate.jpg"><img src="assets/screenshots/pixelate.jpg" alt="Pixelate a turned area"></a><br><sub>Pixelate a turned area</sub></td>
+    <td width="33%" align="center"><a href="assets/screenshots/adjust.jpg"><img src="assets/screenshots/adjust.jpg" alt="Colour corrections, tool panel on top"></a><br><sub>Colour corrections, tool panel on top</sub></td>
     <td width="33%" align="center"><a href="assets/screenshots/watermark.jpg"><img src="assets/screenshots/watermark.jpg" alt="Text watermark"></a><br><sub>Text watermark</sub></td>
   </tr>
 </table>
@@ -236,8 +241,13 @@ Bővebben az appról: [raam989.github.io](https://raam989.github.io/hu/apps/rust
 
 <table>
   <tr>
-    <td width="33%" align="center"><a href="assets/screenshots/pixelate.jpg"><img src="assets/screenshots/pixelate.jpg" alt="Terület kikockázása"></a><br><sub>Terület kikockázása</sub></td>
-    <td width="33%" align="center"><a href="assets/screenshots/adjust.jpg"><img src="assets/screenshots/adjust.jpg" alt="Fényerő, kontraszt, telítettség"></a><br><sub>Fényerő, kontraszt, telítettség</sub></td>
+    <td width="33%" align="center"><a href="assets/screenshots/viewer.jpg"><img src="assets/screenshots/viewer.jpg" alt="Nézegető mappa-csúszkával és info panellel"></a><br><sub>Nézegető mappa-csúszkával és info panellel</sub></td>
+    <td width="33%" align="center"><a href="assets/screenshots/compare.jpg"><img src="assets/screenshots/compare.jpg" alt="Két kép egymás mellett"></a><br><sub>Két kép egymás mellett</sub></td>
+    <td width="33%" align="center"><a href="assets/screenshots/grid.jpg"><img src="assets/screenshots/grid.jpg" alt="Bélyegkép rács, kedvencek és törlésre jelöltek"></a><br><sub>Bélyegkép rács, kedvencek és törlésre jelöltek</sub></td>
+  </tr>
+  <tr>
+    <td width="33%" align="center"><a href="assets/screenshots/pixelate.jpg"><img src="assets/screenshots/pixelate.jpg" alt="Elforgatott terület kikockázása"></a><br><sub>Elforgatott terület kikockázása</sub></td>
+    <td width="33%" align="center"><a href="assets/screenshots/adjust.jpg"><img src="assets/screenshots/adjust.jpg" alt="Színkorrekció, felső eszközpanel"></a><br><sub>Színkorrekció, felső eszközpanel</sub></td>
     <td width="33%" align="center"><a href="assets/screenshots/watermark.jpg"><img src="assets/screenshots/watermark.jpg" alt="Szöveges vízjel"></a><br><sub>Szöveges vízjel</sub></td>
   </tr>
 </table>
