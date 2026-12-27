@@ -81,6 +81,7 @@ struct Api {
     command: unsafe extern "C" fn(*mut Handle, *mut *const c_char) -> c_int,
     set_property: unsafe extern "C" fn(*mut Handle, *const c_char, c_int, *mut c_void) -> c_int,
     observe_property: unsafe extern "C" fn(*mut Handle, u64, *const c_char, c_int) -> c_int,
+    unobserve_property: unsafe extern "C" fn(*mut Handle, u64) -> c_int,
     wait_event: unsafe extern "C" fn(*mut Handle, c_double) -> *mut RawEvent,
     set_wakeup_callback: unsafe extern "C" fn(*mut Handle, Callback, *mut c_void),
     error_string: unsafe extern "C" fn(c_int) -> *const c_char,
@@ -111,6 +112,7 @@ impl Api {
                 command: sym(&lib, b"mpv_command\0")?,
                 set_property: sym(&lib, b"mpv_set_property\0")?,
                 observe_property: sym(&lib, b"mpv_observe_property\0")?,
+                unobserve_property: sym(&lib, b"mpv_unobserve_property\0")?,
                 wait_event: sym(&lib, b"mpv_wait_event\0")?,
                 set_wakeup_callback: sym(&lib, b"mpv_set_wakeup_callback\0")?,
                 error_string: sym(&lib, b"mpv_error_string\0")?,
@@ -229,6 +231,17 @@ impl Mpv {
     pub fn observe(&self, name: &str, format: c_int) {
         let n = cstr(name);
         unsafe { (self.api.observe_property)(self.handle, 0, n.as_ptr(), format) };
+    }
+
+    /// Observes these properties afresh: mpv reports the present value of each once more,
+    /// even if it has not changed.
+    pub fn observe_again(&self, properties: &[(&str, c_int)]) {
+        const GROUP: u64 = 1;
+        unsafe { (self.api.unobserve_property)(self.handle, GROUP) };
+        for (name, format) in properties {
+            let n = cstr(name);
+            unsafe { (self.api.observe_property)(self.handle, GROUP, n.as_ptr(), *format) };
+        }
     }
 
     /// `callback` runs on an mpv thread whenever new events are waiting.

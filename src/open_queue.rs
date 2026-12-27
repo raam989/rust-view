@@ -26,6 +26,8 @@ pub fn push_all(files: impl IntoIterator<Item = PathBuf>) {
     let files: Vec<PathBuf> = files.into_iter().collect();
     if let Some(path) = files.last()
         && !crate::media::is_playable(path)
+        // Anything else may be a folder.
+        && crate::media::named_like_a_file(path)
         && let Some(loader) = EARLY.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
     {
         loader.request(path.clone());

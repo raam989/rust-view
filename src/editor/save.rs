@@ -1,5 +1,6 @@
 //! Saving: choosing the file format, encoding, and the lossless JPEG path.
 
+use crate::files::{WriteMode, WriteOptions, write_atomic_bytes};
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -10,6 +11,7 @@ use super::ops::Op;
 use super::pixels::{Pixels, PxRect};
 use crate::decode::Orientation;
 use crate::files::lossless;
+use crate::files::marks::SaveMark;
 
 /// Formats we can write.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -254,9 +256,27 @@ pub enum Lossless {
     Off,
 }
 
+/// The file to write for a name picked in the save dialog, its format, and `new_file`:
+/// a name without a known extension gets that of `default`, and the dialog has not asked
+/// about that name, so it must not replace a file.
+pub fn target_for(mut chosen: PathBuf, default: Format) -> (PathBuf, Format, bool) {
+    match Format::from_path(&chosen) {
+        Some(format) => (chosen, format, false),
+        None => {
+            chosen.set_extension(default.extensions()[0]);
+            (chosen, default, true)
+        }
+    }
+}
+
 /// Everything a save needs; runs on a background thread (`run`).
 pub struct Request {
     pub target: PathBuf,
+    /// The file the picture was opened from (none for a pasted picture); decides what
+    /// happens to its favourite / rejected mark.
+    pub source_path: Option<PathBuf>,
+    /// Never replace a file: the user has not been asked about this name.
+    pub new_file: bool,
     pub format: Format,
     pub quality: u8,
     pub keep_exif: bool,
@@ -275,6 +295,8 @@ pub struct Request {
 pub enum SaveError {
     /// The lossless turn would cut the edge: ask (trim or re-encode).
     NotPerfect,
+    /// `new_file` is set and there is a file of that name.
+    Exists,
     Failed(String),
 }
 
@@ -313,7 +335,7 @@ impl Request {
         };
         let lossless = lossless_bytes.is_some();
         let mut reduced_depth = false;
-        let bytes = match lossless_bytes {
+        let mut bytes = match lossless_bytes {
             Some(b) => b,
             None if matches!(self.source, Source::File { .. })
                 && self.format == Format::Jpeg
@@ -350,8 +372,25 @@ impl Request {
                 .map_err(SaveError::Failed)?
             }
         };
-        crate::files::write_file(&self.target, &bytes, self.backup, self.keep_date)
-            .map_err(|e| SaveError::Failed(e.to_string()))?;
+        let jpeg = self.format == Format::Jpeg;
+        let mark = SaveMark::new(
+            self.source_path.as_deref(),
+            Some(&self.target),
+            jpeg,
+            jpeg && self.keep_exif && self.original.is_some(),
+        );
+        mark.apply(&mut bytes);
+        if self.new_file {
+            let options = WriteOptions::new(WriteMode::NoReplace);
+            write_atomic_bytes(&self.target, &bytes, &options)
+        } else {
+            crate::files::write_file(&self.target, &bytes, self.backup, self.keep_date)
+        }
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::AlreadyExists if self.new_file => SaveError::Exists,
+            _ => SaveError::Failed(e.to_string()),
+        })?;
+        mark.finish(&self.target);
         log::info!(
             "saved {} ({} bytes, lossless: {lossless})",
             self.target.display(),
@@ -458,6 +497,8 @@ mod tests {
         }
         Request {
             target,
+            source_path: None,
+            new_file: false,
             format: Format::Jpeg,
             quality: 90,
             keep_exif: true,
@@ -522,6 +563,43 @@ mod tests {
     }
 
     #[test]
+    fn a_completed_name_never_replaces_a_file() {
+        let dir = crate::files::tests::test_dir("save-new-file");
+        let file = dir.join("in.png");
+        image::RgbaImage::new(4, 4).save(&file).unwrap();
+        // A full name was confirmed by the dialog, a completed one was not.
+        let full = target_for(dir.join("a.webp"), Format::Png);
+        assert_eq!(full, (dir.join("a.webp"), Format::WebP, false));
+        let (target, format, new_file) = target_for(dir.join("out"), Format::Png);
+        assert_eq!((&target, new_file), (&dir.join("out.png"), true));
+        std::fs::write(&target, b"old").unwrap();
+        let request = |new_file| Request {
+            target: target.clone(),
+            source_path: None,
+            new_file,
+            format,
+            quality: 90,
+            keep_exif: true,
+            backup: false,
+            keep_date: false,
+            lossless: Lossless::Try,
+            source: Source::File {
+                path: file.clone(),
+                turn: Orientation::Normal,
+            },
+            original: None,
+            plan: None,
+        };
+        assert!(matches!(request(true).run(), Err(SaveError::Exists)));
+        assert_eq!(std::fs::read(&target).unwrap(), b"old");
+        request(false).run().unwrap();
+        assert_ne!(std::fs::read(&target).unwrap(), b"old");
+        std::fs::remove_file(&target).unwrap();
+        request(true).run().unwrap();
+        assert!(target.exists());
+    }
+
+    #[test]
     fn sixteen_bit_png_is_reported_as_reduced() {
         let dir = crate::files::tests::test_dir("depth16");
         let file = dir.join("deep.png");
@@ -530,6 +608,8 @@ mod tests {
             .unwrap();
         let request = Request {
             target: dir.join("out.png"),
+            source_path: None,
+            new_file: false,
             format: Format::Png,
             quality: 90,
             keep_exif: true,

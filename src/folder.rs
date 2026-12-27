@@ -1,12 +1,18 @@
 //! The folder of the current image: listing, natural sorting, paging.
 
+mod filter;
+
 use std::cmp::Ordering;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, channel};
 
 use unicode_normalization::UnicodeNormalization;
 
 use crate::settings::{Show, SortBy};
+
+pub use filter::{Choice, Filter, Follow, Status};
 
 /// How a folder is listed: order and which files.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -16,12 +22,33 @@ pub struct Order {
     pub show: Show,
 }
 
-/// The images of one folder, sorted.
+/// The images of one folder, sorted. With a filter on, `paths`, `len`, `get`, `index_of`
+/// and `step` work on the filtered view; `all` is the whole folder.
 pub struct Folder {
     entries: Vec<PathBuf>,
+    /// The filtered list; `None`: nothing is filtered.
+    view: Option<filter::View>,
+    /// Changes with every change of what `paths` gives.
+    view_revision: u64,
     /// A virtual folder (search results): the files come from many folders, so two can
     /// share a name and files are told apart by their whole path.
     mixed: bool,
+    /// Changes with every new list and every change of the entries.
+    revision: u64,
+    /// The pictures (lower case file names) that had a `.xmp` file next to them when the
+    /// folder was listed. `None`: not known, look next to each file.
+    sidecars: Option<HashSet<String>>,
+}
+
+fn next_revision() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Relaxed)
+}
+
+fn lower_name(path: &Path) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().to_lowercase())
+        .unwrap_or_default()
 }
 
 /// Comparable name: NFC normalized, lower case.
@@ -67,6 +94,7 @@ impl Folder {
     /// of files. Date and size order read each file's metadata as well.
     pub fn scan(dir: &Path, order: Order) -> std::io::Result<Self> {
         let needs_metadata = matches!(order.by, SortBy::Date | SortBy::Size);
+        let mut sidecars = HashSet::new();
         let mut items: Vec<Item> = std::fs::read_dir(dir)?
             .filter_map(|e| e.ok())
             .filter_map(|e| {
@@ -74,6 +102,13 @@ impl Folder {
                 let hidden = path
                     .file_name()
                     .is_some_and(|n| n.to_string_lossy().starts_with('.'));
+                if !hidden
+                    && path
+                        .extension()
+                        .is_some_and(|x| x.eq_ignore_ascii_case("xmp"))
+                {
+                    sidecars.insert(lower_name(&path.with_extension("")));
+                }
                 if hidden || !is_shown(&path, order.show) {
                     return None;
                 }
@@ -102,7 +137,11 @@ impl Folder {
         }
         Ok(Self {
             entries: items.into_iter().map(|i| i.path).collect(),
+            view: None,
+            view_revision: next_revision(),
             mixed: false,
+            revision: next_revision(),
+            sidecars: Some(sidecars),
         })
     }
 
@@ -136,13 +175,50 @@ impl Folder {
         }
         Self {
             entries: items.into_iter().map(|i| i.path).collect(),
+            view: None,
+            view_revision: next_revision(),
             mixed: true,
+            revision: next_revision(),
+            sidecars: None,
         }
     }
 
+    /// Changes with the files of the folder, not with the filter.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// Changes with what `paths` gives.
+    pub fn view_revision(&self) -> u64 {
+        self.view_revision
+    }
+
+    /// The files changed: both revisions move on.
+    fn touched(&mut self) {
+        self.revision = next_revision();
+        self.view_revision = self.revision;
+    }
+
+    /// Whether the list mixes files of several folders (search results).
+    pub fn is_mixed(&self) -> bool {
+        self.mixed
+    }
+
+    /// The list is from an earlier listing: its knowledge of `.xmp` files is old.
+    pub fn forget_sidecars(&mut self) {
+        self.sidecars = None;
+    }
+
+    /// Whether `path` had a `.xmp` file when the folder was listed; `None`: unknown.
+    pub fn sidecar_hint(&self, path: &Path) -> Option<bool> {
+        Some(self.sidecars.as_ref()?.contains(&lower_name(path)))
+    }
+
     /// Sorts the list again (and drops the files that are gone).
-    pub fn resort(&mut self, order: Order) {
-        *self = Self::from_list(std::mem::take(&mut self.entries), order);
+    pub fn resort(&mut self, order: Order, keep: Option<&Path>, status: &Status) {
+        let mut sorted = Self::from_list(self.entries.clone(), order);
+        sorted.carry_filter(self, keep, status);
+        *self = sorted;
     }
 
     /// Lists the folder of `file` on a background thread.
@@ -171,63 +247,96 @@ impl Folder {
         rx
     }
 
-    /// Takes `path` out of the list (it was moved away). Returns its old position.
+    /// Takes `path` out of the list (it was moved away). Returns its old position in
+    /// `paths`, if it was there.
     pub fn remove(&mut self, path: &Path) -> Option<usize> {
-        let index = self.index_of(path)?;
-        self.entries.remove(index);
-        Some(index)
+        let index = self.index_of(path);
+        let gone = match index {
+            Some(i) => self.paths()[i].clone(),
+            None => path.to_path_buf(),
+        };
+        self.remove_many(&HashSet::from([gone]));
+        index
     }
 
     /// `old` was renamed to `new`: same position until the next listing.
     pub fn rename_entry(&mut self, old: &Path, new: PathBuf) {
-        if let Some(i) = self.index_of(old) {
-            self.entries[i] = new;
+        if let Some(i) = self.position(&self.entries, old) {
+            let old = self.entries[i].clone();
+            self.rename_many(&std::collections::HashMap::from([(old, new)]));
         }
     }
 
     /// Gives many entries new names at once (a swap works); the order stays until the
     /// folder is listed again.
     pub fn rename_many(&mut self, map: &std::collections::HashMap<PathBuf, PathBuf>) {
-        for entry in &mut self.entries {
+        let view = self.view.as_mut();
+        let (shown, pins) = match view {
+            Some(v) => (Some(&mut v.paths), Some(&mut v.pins)),
+            None => (None, None),
+        };
+        for entry in self.entries.iter_mut().chain(shown.into_iter().flatten()) {
             if let Some(new) = map.get(entry) {
                 *entry = new.clone();
             }
         }
+        if let Some(pins) = pins {
+            *pins = pins
+                .iter()
+                .map(|p| map.get(p).unwrap_or(p).clone())
+                .collect();
+        }
+        self.touched();
+        self.sidecars = None;
     }
 
-    /// All the files in order.
+    /// The files in order, as filtered.
     pub fn paths(&self) -> &[PathBuf] {
+        self.view.as_ref().map_or(&self.entries, |v| &v.paths)
+    }
+
+    /// Every file of the folder, filtered or not.
+    pub fn all(&self) -> &[PathBuf] {
         &self.entries
     }
 
     /// Takes many files out of the list at once (they were moved away or trashed).
     pub fn remove_many(&mut self, gone: &std::collections::HashSet<PathBuf>) {
         self.entries.retain(|p| !gone.contains(p));
+        if let Some(view) = self.view.as_mut() {
+            view.paths.retain(|p| !gone.contains(p));
+            view.pins.retain(|p| !gone.contains(p));
+        }
+        self.touched();
     }
 
     pub fn len(&self) -> usize {
-        self.entries.len()
+        self.paths().len()
     }
 
     pub fn get(&self, index: usize) -> Option<&PathBuf> {
-        self.entries.get(index)
+        self.paths().get(index)
     }
 
     /// Position of `file` in the folder (compared by normalized name).
     pub fn index_of(&self, file: &Path) -> Option<usize> {
-        if let Some(i) = self.entries.iter().position(|p| p == file) {
+        self.position(self.paths(), file)
+    }
+
+    fn position(&self, list: &[PathBuf], file: &Path) -> Option<usize> {
+        if let Some(i) = list.iter().position(|p| p == file) {
             return Some(i);
         }
         if self.mixed {
             return None;
         }
         let key = sort_key(file);
-        self.entries.iter().position(|p| sort_key(p) == key)
+        list.iter().position(|p| sort_key(p) == key)
     }
 
     /// Index after stepping `delta` from `index`; wraps around at the ends if `wrap`.
     pub fn step(&self, index: usize, delta: isize, wrap: bool) -> Option<usize> {
-        let len = self.entries.len() as isize;
+        let len = self.len() as isize;
         if len == 0 {
             return None;
         }
@@ -271,8 +380,32 @@ mod tests {
         entries.sort_by(|a, b| natural_cmp(&a.0, &b.0));
         Folder {
             entries: entries.into_iter().map(|(_, p)| p).collect(),
+            view: None,
+            view_revision: 0,
             mixed: false,
+            revision: 0,
+            sidecars: None,
         }
+    }
+
+    #[test]
+    fn the_listing_notes_sidecars_and_every_change_gets_a_revision() {
+        let dir = crate::files::tests::test_dir("folder-sidecars");
+        for name in ["a.jpg", "A.JPG.XMP", "b.jpg", "c.png.xmp"] {
+            std::fs::write(dir.join(name), b"1").unwrap();
+        }
+        let mut f = Folder::scan(&dir, Order::default()).unwrap();
+        assert_eq!(f.len(), 2);
+        assert_eq!(f.sidecar_hint(&dir.join("a.jpg")), Some(true));
+        assert_eq!(f.sidecar_hint(&dir.join("b.jpg")), Some(false));
+        let listed = f.revision();
+        f.rename_entry(&dir.join("b.jpg"), dir.join("z.jpg"));
+        assert_ne!(f.revision(), listed);
+        // After a rename the listing cannot tell any more.
+        assert_eq!(f.sidecar_hint(&dir.join("a.jpg")), None);
+        let renamed = f.revision();
+        f.remove(&dir.join("a.jpg"));
+        assert_ne!(f.revision(), renamed);
     }
 
     #[test]
@@ -318,7 +451,7 @@ mod tests {
         assert_eq!(f.index_of(&files[0]), Some(1));
         assert_eq!(f.index_of(&files[1]), Some(2));
         std::fs::remove_file(&files[0]).unwrap();
-        f.resort(order);
+        f.resort(order, None, &|_| None);
         assert_eq!(f.len(), 2);
         assert_eq!(f.index_of(&files[1]), Some(1));
     }

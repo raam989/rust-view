@@ -9,6 +9,7 @@ use std::sync::mpsc::{Receiver, channel};
 use eframe::egui;
 
 use super::RustViewApp;
+use super::pasted::{self, WithoutFile};
 use crate::cache::Entry;
 use crate::decode::Orientation;
 use crate::editor::draw_tool::{self, PaintTool};
@@ -34,19 +35,24 @@ pub enum After {
     Quit,
     /// Open this file from outside (Finder, a drop, a second instance).
     Open(PathBuf),
+    /// Edit the picture pasted from the clipboard (still encoded).
+    Paste(Arc<Vec<u8>>),
 }
 
 /// A save waiting for a dialog or running.
 #[derive(Debug, Clone)]
 struct Pending {
     target: PathBuf,
+    /// The name was completed by us, not confirmed in the dialog: never replace a file.
+    new_file: bool,
     format: Format,
     quality: u8,
     keep_exif: bool,
     backup: bool,
     lossless: Lossless,
-    /// The file shown (the source); in the viewer its on-screen turn is saved.
-    source: PathBuf,
+    /// The file shown (the source); in the viewer its on-screen turn is saved. None: a
+    /// pasted picture, which no file is read for.
+    source: Option<PathBuf>,
     turn: Orientation,
     after: Option<After>,
 }
@@ -75,6 +81,12 @@ pub struct EditState {
     /// The editor panel was collapsed / expanded by hand (until the window changes size class).
     pub(super) panel_override: Option<bool>,
     pub(super) last_narrow: bool,
+    /// A list, colour picker or menu was open when the frame started (Esc closes only that).
+    pub(super) popup_at_frame_start: bool,
+    /// Where the tool panel was drawn last, and whether it has moved since the image was
+    /// last pulled into its area.
+    pub(super) drawn_position: Option<crate::settings::PanelPosition>,
+    pub(super) panel_moved: bool,
     /// The window was already fitted for this editor session.
     pub(super) fit_done: bool,
     /// Set when the editor grew the window: what to give back.
@@ -138,7 +150,7 @@ impl RustViewApp {
     }
 
     /// The editor computes a step: a save now would write the image from before it.
-    fn edit_job_running(&self) -> bool {
+    pub(super) fn edit_job_running(&self) -> bool {
         self.edit.editor.as_ref().is_some_and(Editor::busy)
     }
 
@@ -154,6 +166,7 @@ impl RustViewApp {
             || self.edit.saving.is_some()
             || self.capture.is_some()
             || self.print_loading.is_some()
+            || self.marks.holding()
     }
 
     /// E / double click / menu: opens the shown image in the editor.
@@ -164,13 +177,24 @@ impl RustViewApp {
         if crate::media::is_playable(&path)
             || crate::decode::exe_icons::is_exe_path(&path)
             || self.editing()
+            || self.marks.holding()
         {
             return;
         }
         if matches!(self.cache.peek(&path), Some(Entry::Failed(_))) {
             return;
         }
+        self.after_marks(true, move |app| app.open_editor(path));
+    }
+
+    /// The editor on `path`, unless something else is shown by now.
+    fn open_editor(&mut self, path: PathBuf) {
+        if self.wanted.as_ref() != Some(&path) || self.editing() || self.grid.is_some() {
+            return;
+        }
         log::info!("editor: {}", path.display());
+        // A folder still being listed must not take the picture away under the editor.
+        self.opening = None;
         self.set_sticky(true);
         self.settings_open = false;
         let turn = self.files.view_turn(&path);
@@ -210,6 +234,11 @@ impl RustViewApp {
         editor.draw.cancel();
         if !tool.selects() {
             editor.crop.sel = None;
+        } else if tool == Tool::Crop
+            && let Some(size) = editor.size()
+        {
+            // The crop frame is always upright.
+            editor.crop.set_upright(size);
         }
         editor.tool = tool;
         if let Some(op) = text {
@@ -225,20 +254,18 @@ impl RustViewApp {
         let (Some(size), Tool::Paint(tool)) = (editor.size(), editor.tool) else {
             return;
         };
-        let Some(rect) = editor.crop.px(size) else {
+        let s = &self.settings.draw;
+        let Some(region) = editor.crop.region(size, s.region_shape) else {
             return;
         };
-        let s = &self.settings.draw;
         let op = match tool {
             PaintTool::Pixelate => PaintOp::Pixelate {
-                rect,
+                region,
                 block: s.block,
-                shape: s.region_shape,
             },
             PaintTool::Blur => PaintOp::Blur {
-                rect,
+                region,
                 radius: s.blur,
-                shape: s.region_shape,
             },
             _ => return,
         };
@@ -260,14 +287,20 @@ impl RustViewApp {
         if self.editing() {
             self.leave_editor(After::Open(path), ctx);
         } else {
-            self.open(path);
+            self.open_new(path);
         }
     }
 
     fn do_after(&mut self, after: After, ctx: &egui::Context) {
-        self.edit.editor = None;
+        // A pasted picture that was never saved is thrown away here.
+        let discarded = self.edit.editor.take().is_some_and(|e| e.is_unsaved_new());
+        if discarded && matches!(after, After::CloseEditor | After::Go(..)) {
+            self.resume_shown_media();
+        }
         match after {
+            After::CloseEditor if discarded => {}
             After::CloseEditor => self.set_sticky(false),
+            After::Paste(bytes) => self.start_pasted(bytes, ctx),
             After::Go(delta, absolute) => {
                 self.go(delta, absolute);
                 self.reenter_editor();
@@ -277,7 +310,7 @@ impl RustViewApp {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
             After::Open(path) => {
-                self.open(path);
+                self.open_new(path);
                 self.reenter_editor();
             }
         }
@@ -300,6 +333,7 @@ impl RustViewApp {
             || self.settings_open
             || self.modal_busy()
             || self.grid.is_some()
+            || self.opening.is_some()
             || self.wanted.is_none()
             || self.wanted == self.edit.sticky_failed
         {
@@ -315,9 +349,13 @@ impl RustViewApp {
         if !ctx.input(|i| i.viewport().close_requested()) {
             return;
         }
-        if self.jobs_running() {
+        if self.jobs_running() || self.marks.busy() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.cancel_grid_op();
+            if self.marks.busy() {
+                log::info!("quit: waiting for the marks to be written");
+            }
+            self.marks.quitting();
             self.close_after_jobs = true;
             return;
         }
@@ -336,13 +374,37 @@ impl RustViewApp {
         if self.edit.editor.is_none() {
             return false;
         }
+        if self.editing_pasted() {
+            match pasted::without_file(action) {
+                WithoutFile::Run => {}
+                WithoutFile::SaveFirst => {
+                    self.toast(Toast::info(t("edit.save_first")));
+                    return true;
+                }
+                WithoutFile::Ignore => return true,
+            }
+            // Over the empty window there is nothing to page to.
+            let paging = matches!(
+                action,
+                Action::Next | Action::Prev | Action::First | Action::Last
+            );
+            if paging && self.wanted.is_none() {
+                return true;
+            }
+        }
         // A settings window over the editor is on top: Esc closes that first.
         if action == Action::Escape && !dialog && self.close_settings_window() {
             return true;
         }
+        let popup = self.edit.popup_at_frame_start;
         let Some(editor) = self.edit.editor.as_mut() else {
             return false;
         };
+        // An open popup goes first, then the More window (which only the top panel has).
+        if action == Action::Escape && !dialog && crate::editor::toolbar::take_escape(editor, popup)
+        {
+            return true;
+        }
         match action {
             // Straightening and the effect tools own the image: no turns meanwhile (the
             // toolbar buttons are disabled too).
@@ -419,7 +481,12 @@ impl RustViewApp {
             | Action::ToggleDescending
             | Action::Show(_)
             | Action::TogglePause
-            | Action::StepFrame(_) => {}
+            | Action::StepFrame(_)
+            | Action::Speed(_)
+            | Action::SaveFrame
+            | Action::Mark(_)
+            | Action::Filter(_)
+            | Action::TrashRejected => {}
             _ => return false,
         }
         true
@@ -516,13 +583,19 @@ impl RustViewApp {
             Command::Close => self.leave_editor(After::CloseEditor, ctx),
             Command::OpenSettings => self.settings_open = true,
             Command::OpenHelp => self.help_open = true,
+            Command::SwitchPanel => {
+                self.settings.edit_panel_position = self.settings.edit_panel_position.other();
+                self.settings.save();
+                ctx.request_repaint();
+            }
         }
     }
 
-    /// The file whose pixels a save writes: the edited one, or the shown one.
+    /// The file whose pixels a save writes: the edited one, or the shown one. None also
+    /// for a pasted picture (it has no file).
     fn save_source(&self) -> Option<PathBuf> {
         match &self.edit.editor {
-            Some(e) => e.ready().then(|| e.path.clone()),
+            Some(e) => e.file().filter(|_| e.ready()).map(Path::to_path_buf),
             None => self
                 .wanted
                 .clone()
@@ -531,11 +604,11 @@ impl RustViewApp {
     }
 
     /// JPEG quality: the original's if it was a JPEG, else the setting.
-    fn default_quality(&self, source: &Path) -> u8 {
+    fn default_quality(&self, source: Option<&Path>) -> u8 {
         let original = match &self.edit.editor {
             Some(e) => e.original.as_deref().map(|b| lossless::estimate_quality(b)),
-            None => std::fs::read(source)
-                .ok()
+            None => source
+                .and_then(|p| std::fs::read(p).ok())
                 .filter(|b| b.starts_with(&[0xFF, 0xD8, 0xFF]))
                 .map(|b| lossless::estimate_quality(&b)),
         };
@@ -545,6 +618,10 @@ impl RustViewApp {
     /// ⌘S: overwrites the file (asks the first time).
     pub(super) fn save(&mut self, after: Option<After>) {
         if self.modal_busy() || self.edit_job_running() {
+            return;
+        }
+        if self.editing_pasted() {
+            self.save_as(after);
             return;
         }
         let Some(source) = self.save_source() else {
@@ -567,12 +644,13 @@ impl RustViewApp {
         }
         let pending = Pending {
             target: source.clone(),
+            new_file: false,
             format,
-            quality: self.default_quality(&source),
+            quality: self.default_quality(Some(&source)),
             keep_exif: self.settings.keep_exif,
             backup: self.settings.save_backup,
             lossless: Lossless::Try,
-            source,
+            source: Some(source),
             turn,
             after,
         };
@@ -594,6 +672,10 @@ impl RustViewApp {
         let Some(ext) = name.strip_prefix("save-as:") else {
             return false;
         };
+        if self.editing_pasted() {
+            self.dev_save_pasted(ext);
+            return true;
+        }
         let (Some(source), Some(format)) = (
             self.save_source(),
             Format::from_path(Path::new(&format!("x.{ext}"))),
@@ -609,12 +691,13 @@ impl RustViewApp {
         let target = source.with_file_name(format!("{}-saved.{ext}", stem.unwrap_or_default()));
         let pending = Pending {
             target,
+            new_file: false,
             format,
-            quality: self.default_quality(&source),
+            quality: self.default_quality(Some(&source)),
             keep_exif: self.settings.keep_exif,
             backup: false,
             lossless: Lossless::Try,
-            source,
+            source: Some(source),
             turn,
             after: None,
         };
@@ -622,60 +705,95 @@ impl RustViewApp {
         true
     }
 
+    /// `save-as:EXT` for a pasted picture: "Clipboard ...-saved.EXT" next to the file behind.
+    /// `save-as:over` writes over that file, as if it was picked in the dialog (scratchpad
+    /// copies only!).
+    #[cfg(feature = "dev-tools")]
+    fn dev_save_pasted(&mut self, ext: &str) {
+        let (Some(e), Some(shown)) = (&self.edit.editor, &self.wanted) else {
+            log::warn!("--action save-as:{ext}: no file behind to save next to");
+            return;
+        };
+        let (target, new_file) = if ext == "over" {
+            (shown.clone(), false)
+        } else {
+            let name = format!("{}-saved.{ext}", e.display_name());
+            (shown.with_file_name(name), true)
+        };
+        let Some(format) = Format::from_path(&target) else {
+            return;
+        };
+        let pending = Pending {
+            target,
+            new_file,
+            format,
+            quality: self.default_quality(None),
+            keep_exif: self.settings.keep_exif,
+            backup: false,
+            lossless: Lossless::Try,
+            source: None,
+            turn: Orientation::Normal,
+            after: None,
+        };
+        self.start_save(pending);
+    }
+
     /// ⌘⇧S: saves to a new file chosen in the system dialog.
     pub(super) fn save_as(&mut self, after: Option<After>) {
         if self.modal_busy() || self.edit_job_running() {
             return;
         }
-        let Some(source) = self.save_source() else {
+        // A pasted picture has no source file, only a name.
+        let pasted = self
+            .edit
+            .editor
+            .as_ref()
+            .filter(|e| e.is_unsaved_new() && e.ready())
+            .map(Editor::display_name);
+        let source = self.save_source();
+        if source.is_none() && pasted.is_none() {
             return;
-        };
-        let turn = if self.editing() {
-            Orientation::Normal
-        } else {
-            self.files.view_turn(&source).unwrap_or_default()
+        }
+        let turn = match &source {
+            Some(p) if !self.editing() => self.files.view_turn(p).unwrap_or_default(),
+            _ => Orientation::Normal,
         };
         let alpha = match &self.edit.editor {
             Some(e) => e.shown().is_some_and(|s| s.has_alpha),
-            None => matches!(self.cache.peek(&source), Some(Entry::Image(i)) if i.has_alpha),
+            None => source.as_deref().is_some_and(
+                |p| matches!(self.cache.peek(p), Some(Entry::Image(i)) if i.has_alpha),
+            ),
         };
-        let own = Format::from_path(&source);
-        let default = own.unwrap_or(if alpha { Format::Png } else { Format::Jpeg });
-        let stem = source
-            .file_stem()
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "image".into());
-        let ext = match own {
-            Some(_) => source
-                .extension()
-                .map(|e| e.to_string_lossy().into_owned())
-                .unwrap_or_default(),
-            None => default.extensions()[0].to_owned(),
+        let start = match (&source, &pasted) {
+            (Some(source), _) => pasted::save_start(source, alpha),
+            (None, Some(name)) => pasted::save_start_pasted(name, self.wanted.as_deref()),
+            (None, None) => return,
         };
+        let default = start.format;
+        let own = source.as_deref().and_then(Format::from_path);
         let mut dialog = rfd::FileDialog::new()
             .set_title(t("edit.save_as"))
-            .set_file_name(format!("{stem}.{ext}"));
-        if let Some(dir) = source.parent() {
+            .set_file_name(start.file_name);
+        if let Some(dir) = start.folder {
             dialog = dialog.set_directory(dir);
         }
         // The current format first: the dialog starts with it.
         for f in std::iter::once(default).chain(Format::ALL.into_iter().filter(|f| *f != default)) {
             dialog = dialog.add_filter(f.name(), f.extensions());
         }
-        let Some(mut target) = dialog.save_file() else {
+        let Some(chosen) = dialog.save_file() else {
             return;
         };
-        let format = match Format::from_path(&target) {
-            Some(f) => f,
-            None => {
-                target.set_extension(default.extensions()[0]);
-                default
-            }
-        };
+        let (target, format, new_file) = editor::save::target_for(chosen, default);
+        if new_file && target.exists() {
+            self.toast(Toast::error(t("files.name_exists")));
+            return;
+        }
         let pending = Pending {
             target,
+            new_file,
             format,
-            quality: self.default_quality(&source),
+            quality: self.default_quality(source.as_deref()),
             keep_exif: self.settings.keep_exif,
             backup: false,
             lossless: Lossless::Try,
@@ -699,8 +817,13 @@ impl RustViewApp {
         }
     }
 
-    /// Runs the save on a background thread.
+    /// Every save goes through here.
     fn start_save(&mut self, pending: Pending) {
+        self.after_marks(false, move |app| app.run_save(pending));
+    }
+
+    /// Runs the save on a background thread.
+    fn run_save(&mut self, pending: Pending) {
         if self.edit.saving.is_some() {
             return;
         }
@@ -718,40 +841,27 @@ impl RustViewApp {
                 };
                 (source, e.plan(), e.original.clone())
             }
-            None => (
-                Source::File {
-                    path: pending.source.clone(),
-                    turn: pending.turn,
-                },
-                Some(editor::save::Plan {
-                    turn: pending.turn,
-                    crop: None,
-                }),
-                None,
-            ),
+            None => {
+                let Some(path) = pending.source.clone() else {
+                    return;
+                };
+                (
+                    Source::File {
+                        path,
+                        turn: pending.turn,
+                    },
+                    Some(editor::save::Plan {
+                        turn: pending.turn,
+                        crop: None,
+                    }),
+                    None,
+                )
+            }
         };
         let p = pending.clone();
         log::info!("saving {} as {:?}", p.target.display(), p.format);
         std::thread::spawn(move || {
-            // In the viewer the original JPEG is read here, off the UI thread.
-            let original = original.or_else(|| {
-                std::fs::read(&p.source)
-                    .ok()
-                    .filter(|b| b.starts_with(&[0xFF, 0xD8, 0xFF]))
-                    .map(Arc::new)
-            });
-            let request = Request {
-                target: p.target.clone(),
-                format: p.format,
-                quality: p.quality,
-                keep_exif: p.keep_exif,
-                backup: p.backup && p.target == p.source,
-                keep_date,
-                lossless: p.lossless,
-                source,
-                original,
-                plan,
-            };
+            let request = request(&p, source, original, plan, keep_date);
             let result = request.run();
             let _ = tx.send(SaveDone { pending: p, result });
             crate::wake::wake();
@@ -787,19 +897,25 @@ impl RustViewApp {
             Ok(saved) => {
                 let target = pending.target.clone();
                 crate::grid::store::forget(&target);
+                self.marks.forget([&target]);
                 if let Some(e) = self.edit.editor.as_mut() {
-                    e.path = target.clone();
+                    if e.is_unsaved_new() {
+                        e.format = pending.format.name();
+                    }
+                    e.saved_to(target.clone());
                 }
-                if target == pending.source {
+                let refresh =
+                    pasted::after_save(pending.source.as_deref(), &target, self.wanted.as_deref());
+                if refresh.forget_turn {
                     // The on-screen turn is in the file now (also when the editor saved it).
                     self.files.forget_turn(&target);
                 }
-                if target == pending.source && self.wanted.as_ref() == Some(&target) {
+                if refresh.reload_shown {
                     self.files.remember(&target);
                     self.loader.request(target.clone());
                 } else {
                     self.cache.remove(&target);
-                    if target != pending.source {
+                    if refresh.open {
                         self.open(target.clone());
                     }
                 }
@@ -822,6 +938,7 @@ impl RustViewApp {
                 }
             }
             Err(SaveError::NotPerfect) => self.edit.not_perfect = Some(pending),
+            Err(SaveError::Exists) => self.toast(Toast::error(t("files.name_exists"))),
             Err(SaveError::Failed(e)) => {
                 log::warn!("save failed: {e}");
                 self.toast(Toast::error(t_args("files.failed", &[("error", &e)])));
@@ -903,8 +1020,10 @@ impl RustViewApp {
                 match event {
                     editor::Event::OpenFailed(code) => {
                         log::warn!("editor could not open: {code}");
-                        self.edit.sticky_failed = self.edit.editor.as_ref().map(|e| e.path.clone());
-                        self.edit.editor = None;
+                        match self.edit.editor.take().as_ref().and_then(Editor::file) {
+                            Some(path) => self.edit.sticky_failed = Some(path.to_path_buf()),
+                            None => self.resume_shown_media(),
+                        }
                         self.toast(Toast::error(t("edit.open_failed")));
                         break;
                     }
@@ -927,7 +1046,7 @@ impl RustViewApp {
             .edit
             .editor
             .as_ref()
-            .map(|e| name_of(&e.path))
+            .map(Editor::display_name)
             .or_else(|| self.wanted.as_deref().map(name_of))
             .unwrap_or_default();
 
@@ -979,7 +1098,8 @@ impl RustViewApp {
         }
         if let Some(pending) = &self.edit.not_perfect {
             let cmyk = false;
-            match dialogs::not_perfect(ctx, &palette, &name_of(&pending.source), cmyk) {
+            let file = pending.source.as_ref().unwrap_or(&pending.target);
+            match dialogs::not_perfect(ctx, &palette, &name_of(file), cmyk) {
                 Answer::Open => {}
                 Answer::Cancel => self.edit.not_perfect = None,
                 Answer::Done(choice) => {
@@ -1010,5 +1130,72 @@ impl RustViewApp {
                 }
             }
         }
+    }
+}
+
+/// The save request of `pending`. Runs on the save thread.
+fn request(
+    pending: &Pending,
+    source: Source,
+    original: Option<Arc<Vec<u8>>>,
+    plan: Option<editor::save::Plan>,
+    keep_date: bool,
+) -> Request {
+    // In the viewer the original JPEG is read here, off the UI thread. A pasted picture
+    // has no source: no file is read for it.
+    let original = original.or_else(|| {
+        std::fs::read(pending.source.as_ref()?)
+            .ok()
+            .filter(|b| b.starts_with(&[0xFF, 0xD8, 0xFF]))
+            .map(Arc::new)
+    });
+    Request {
+        target: pending.target.clone(),
+        source_path: pending.source.clone(),
+        new_file: pending.new_file,
+        format: pending.format,
+        quality: pending.quality,
+        keep_exif: pending.keep_exif,
+        backup: pending.backup && pending.source.as_ref() == Some(&pending.target),
+        keep_date,
+        lossless: pending.lossless,
+        source,
+        original,
+        plan,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::editor::pixels::tests::numbered;
+
+    /// What a pasted picture's save asks for reads no file and replaces none unasked.
+    #[test]
+    fn saving_a_pasted_picture_touches_only_the_target() {
+        let dir = crate::files::tests::test_dir("save-pasted");
+        let pending = Pending {
+            target: dir.join("new.png"),
+            new_file: true,
+            format: Format::Png,
+            quality: 90,
+            keep_exif: true,
+            backup: true,
+            lossless: Lossless::Try,
+            source: None,
+            turn: Orientation::Normal,
+            after: Some(After::CloseEditor),
+        };
+        let source = || Source::Edited {
+            pixels: Arc::new(numbered(8, 6)),
+            high_depth: false,
+        };
+        let request = request(&pending, source(), None, None, false);
+        assert!(request.original.is_none() && request.plan.is_none());
+        assert!(!request.backup && !request.keep_date && request.new_file);
+        request.run().unwrap();
+        assert!(pending.target.exists());
+        // The same name again: not replaced without the dialog having asked.
+        assert!(matches!(request.run(), Err(SaveError::Exists)));
     }
 }

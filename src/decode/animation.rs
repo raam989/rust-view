@@ -22,6 +22,14 @@ pub struct Frame {
     pub delay_ms: u32,
 }
 
+/// The decoded frames of an animation.
+pub struct Animation {
+    pub frames: Vec<Frame>,
+    /// The memory limit was reached: the file has more frames than these (possibly not even
+    /// two fit).
+    pub cut: bool,
+}
+
 /// Cheap check: can this file have more than one frame? (No frame is decoded.)
 pub fn may_be_animated(bytes: &[u8]) -> bool {
     match image::guess_format(bytes) {
@@ -70,13 +78,14 @@ pub fn has_several_frames(bytes: &[u8]) -> bool {
 }
 
 /// Decodes every frame (up to `max_bytes` of pixels; the caller ties it to the cache budget).
-pub fn decode_frames(bytes: &[u8], max_bytes: usize) -> Result<Vec<Frame>, DecodeError> {
+pub fn decode_frames(bytes: &[u8], max_bytes: usize) -> Result<Animation, DecodeError> {
     let corrupt = |e: image::ImageError| DecodeError::Corrupt(e.to_string());
-    let frames = frame_iter(bytes)?;
+    let mut frames = frame_iter(bytes)?;
 
     let mut out = Vec::new();
     let mut used = 0;
-    for frame in frames {
+    let mut cut = false;
+    while let Some(frame) = frames.next() {
         let frame = match frame {
             Ok(f) => f,
             Err(e) if !out.is_empty() => {
@@ -92,6 +101,7 @@ pub fn decode_frames(bytes: &[u8], max_bytes: usize) -> Result<Vec<Frame>, Decod
         used += size[0] * size[1] * 4;
         if used > max_bytes {
             log::warn!("animation: memory limit reached after {} frames", out.len());
+            cut = !out.is_empty() || frames.next().is_some_and(|f| f.is_ok());
             break;
         }
         out.push(Frame {
@@ -103,7 +113,7 @@ pub fn decode_frames(bytes: &[u8], max_bytes: usize) -> Result<Vec<Frame>, Decod
             },
         });
     }
-    Ok(out)
+    Ok(Animation { frames: out, cut })
 }
 
 /// True if the decoded file has more than one frame (animation) or page (TIFF): a decode
@@ -256,6 +266,23 @@ mod tiff_tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn the_memory_limit_is_reported() {
+        // 4x4 frames: 64 bytes each.
+        let decode = |frames: usize, max: usize| {
+            let a = decode_frames(&gif(frames), max).unwrap();
+            (a.frames.len(), a.cut)
+        };
+        assert_eq!(decode(3, 1000), (3, false));
+        assert_eq!(decode(3, 3 * 64), (3, false));
+        assert_eq!(decode(3, 2 * 64), (2, true));
+        assert_eq!(decode(3, 64), (1, true));
+        assert_eq!(decode(3, 10), (0, true));
+        // One frame is no animation, however small the limit.
+        assert_eq!(decode(1, 10), (0, false));
+        assert_eq!(decode(1, 1000), (1, false));
     }
 
     #[test]

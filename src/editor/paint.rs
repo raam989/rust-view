@@ -12,7 +12,8 @@ use resvg::tiny_skia::{
 };
 
 use super::pixels::{Pixels, PxRect};
-use super::retouch::{self, RegionShape};
+use super::region::Region;
+use super::retouch;
 use super::text::{self, TextSpec};
 
 pub type Point = [f32; 2];
@@ -58,14 +59,12 @@ pub enum PaintOp {
     },
     /// `block`: side of the squares in pixels.
     Pixelate {
-        rect: PxRect,
+        region: Region,
         block: usize,
-        shape: RegionShape,
     },
     Blur {
-        rect: PxRect,
+        region: Region,
         radius: usize,
-        shape: RegionShape,
     },
     /// Paints with the pixels `offset` away (source = point + offset).
     Clone {
@@ -133,9 +132,7 @@ impl PaintOp {
                 let corners = rotated_corners(rect, *angle);
                 points_bounds(&corners, 2.0)
             }
-            PaintOp::Pixelate { rect, .. } | PaintOp::Blur { rect, .. } => {
-                Rect::from_xywh(rect.x as f32, rect.y as f32, rect.w as f32, rect.h as f32)
-            }
+            PaintOp::Pixelate { region, .. } | PaintOp::Blur { region, .. } => region.bounds(),
             PaintOp::Clone { points, width, .. }
             | PaintOp::Heal { points, width }
             | PaintOp::Erase { points, width } => points_bounds(points, width / 2.0 + 2.0),
@@ -157,19 +154,16 @@ impl PaintOp {
                 self.draw(&mut layer.as_mut(), t);
                 composite(&mut out, area, &layer);
             }
-            PaintOp::Pixelate {
-                rect, block, shape, ..
-            } => {
-                retouch::pixelate(&mut out, area, *block);
-                retouch::restrict(&mut out, p, *rect, *shape);
+            PaintOp::Pixelate { region, block } if region.turned() => {
+                region.pixelate_turned(&mut out, area, *block);
             }
-            PaintOp::Blur {
-                rect,
-                radius,
-                shape,
-            } => {
+            PaintOp::Pixelate { region, block } => {
+                retouch::pixelate(&mut out, area, *block);
+                region.restrict(&mut out, p, area);
+            }
+            PaintOp::Blur { region, radius } => {
                 retouch::blur(&mut out, area, *radius);
-                retouch::restrict(&mut out, p, *rect, *shape);
+                region.restrict(&mut out, p, area);
             }
             PaintOp::Clone {
                 points,
@@ -278,7 +272,7 @@ pub fn rotated_corners(rect: Rect, degrees: f32) -> [Point; 4] {
 }
 
 /// Bounding box of `points`, grown by `margin`.
-fn points_bounds(points: &[Point], margin: f32) -> Option<Rect> {
+pub(super) fn points_bounds(points: &[Point], margin: f32) -> Option<Rect> {
     let first = points.first()?;
     let (mut l, mut t, mut r, mut b) = (first[0], first[1], first[0], first[1]);
     for p in points {
@@ -520,6 +514,7 @@ pub fn mix(a: [u8; 4], b: [u8; 4], k: u8) -> [u8; 4] {
 
 #[cfg(test)]
 mod tests {
+    use super::super::retouch::RegionShape;
     use super::*;
 
     #[test]
@@ -706,14 +701,12 @@ mod tests {
         };
         for op in [
             PaintOp::Pixelate {
-                rect,
+                region: Region::upright(rect, RegionShape::Ellipse),
                 block: 6,
-                shape: RegionShape::Ellipse,
             },
             PaintOp::Blur {
-                rect,
+                region: Region::upright(rect, RegionShape::Ellipse),
                 radius: 4,
-                shape: RegionShape::Ellipse,
             },
         ] {
             let none = || None;
@@ -724,9 +717,8 @@ mod tests {
         }
         // The rectangle default changes the corner.
         let rect_op = PaintOp::Pixelate {
-            rect,
+            region: Region::upright(rect, RegionShape::Rect),
             block: 6,
-            shape: RegionShape::Rect,
         };
         assert_ne!(
             rect_op.apply(&p, &|| None).data[5 * 40 + 5],

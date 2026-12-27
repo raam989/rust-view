@@ -4,6 +4,7 @@
 pub mod dates;
 pub mod iptc;
 pub mod iptc_write;
+pub mod xmp;
 
 use std::io::{Cursor, Read};
 use std::path::Path;

@@ -59,6 +59,10 @@ impl RustViewApp {
         if !self.ensure_thumbs() {
             return;
         }
+        self.opening = None;
+        // A filter may have left nothing on screen: then back to what it took away.
+        let came_from = self.wanted.clone().or(self.hidden.take());
+        self.grid_seek = None;
         match self.search.as_mut() {
             Some(view) => {
                 view.limit_reached = limit_reached;
@@ -67,7 +71,7 @@ impl RustViewApp {
             None => {
                 self.search = Some(SearchView {
                     prev_folder: self.folder.take(),
-                    prev_wanted: self.wanted.clone(),
+                    prev_wanted: came_from,
                     limit_reached,
                     root: root.clone(),
                 });
@@ -91,6 +95,12 @@ impl RustViewApp {
             return;
         };
         self.folder = view.prev_folder;
+        if let Some(folder) = self.folder.as_mut() {
+            folder.forget_sidecars();
+            folder.set_filter(crate::folder::Filter::All, &|_| None);
+        }
+        self.hidden = None;
+        self.grid_seek = None;
         self.folder_rx = None;
         self.index = None;
         if let Some(prev) = view.prev_wanted {
@@ -113,7 +123,7 @@ impl RustViewApp {
     /// Per frame while the grid is open: the header text, and the Back button.
     pub(super) fn search_grid_sync(&mut self) {
         let label = self.search.as_ref().map(|view| {
-            let n = self.folder.as_ref().map_or(0, Folder::len);
+            let n = self.folder.as_ref().map_or(0, |f| f.all().len());
             let mut text = t_count("search.results", n, &[]);
             if view.limit_reached {
                 text.push_str(" · ");

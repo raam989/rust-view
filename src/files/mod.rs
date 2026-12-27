@@ -5,8 +5,11 @@
 
 pub mod batch;
 pub mod lossless;
+pub mod marks;
+pub mod purge;
 pub mod watch;
 
+use std::collections::HashSet;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -14,8 +17,12 @@ use std::time::SystemTime;
 /// A finished operation that can be taken back.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Undo {
-    /// Moved to the Trash; `trashed` is where it is now.
-    Trashed { original: PathBuf, trashed: PathBuf },
+    /// Moved to the Trash; `trashed` is where it is now, `sidecar` where its `.xmp` went.
+    Trashed {
+        original: PathBuf,
+        trashed: PathBuf,
+        sidecar: Option<PathBuf>,
+    },
     /// Renamed or moved to another folder.
     Moved { from: PathBuf, to: PathBuf },
     /// Files turned on disk; undone by turning them by `op` (the inverse) again.
@@ -37,6 +44,8 @@ pub enum Undo {
     /// Many files renamed together (a name pattern); `(from, to)` pairs. Undone as one
     /// two-phase set, so swapped names (a <-> b) can be put back.
     RenamedSet(Vec<(PathBuf, PathBuf)>),
+    /// Favourite / rejected marks changed.
+    Marks(Vec<marks::MarkRestore>),
     /// Several steps taken back together (a batch on the grid's selection).
     Group(Vec<Undo>),
 }
@@ -60,9 +69,25 @@ impl Undo {
     /// Like `undo`, and tells how many files of a batch could not be put back. An error
     /// means that nothing at all was undone.
     pub fn undo_counted(&self) -> io::Result<Reverted> {
-        let (now, back) = match self {
-            Undo::Trashed { original, trashed } => (trashed, original),
-            Undo::Moved { from, to } => (to, from),
+        let (now, back, sidecar) = match self {
+            Undo::Trashed {
+                original,
+                trashed,
+                sidecar,
+            } => {
+                let sidecar = sidecar.clone().filter(|s| {
+                    let there = present(s);
+                    if !there {
+                        log::warn!("the trashed sidecar is gone: {}", s.display());
+                    }
+                    there
+                });
+                (trashed, original, sidecar)
+            }
+            Undo::Moved { from, to } => (to, from, existing_sidecar(to)),
+            Undo::Marks(items) => {
+                return counted(items.iter().map(|i| (&i.path, i.undo())));
+            }
             Undo::Turned {
                 files,
                 op,
@@ -92,7 +117,8 @@ impl Undo {
             }
             Undo::RenamedSet(pairs) => {
                 let back: Vec<_> = pairs.iter().map(|(f, t)| (t.clone(), f.clone())).collect();
-                rename_set(&back, &rename_no_replace, None)
+                let all = with_sidecar_pairs(&back)?;
+                rename_set(&all, &rename_no_replace, None)
                     .map_err(|f| io::Error::other(f.error))?;
                 let path = pairs
                     .first()
@@ -125,10 +151,7 @@ impl Undo {
                 };
             }
         };
-        if back.exists() {
-            return Err(io::Error::from(io::ErrorKind::AlreadyExists));
-        }
-        move_file(now, back)?;
+        move_pair(now, back, sidecar.as_deref(), &move_file)?;
         Ok(Reverted {
             path: back.clone(),
             failed: 0,
@@ -176,22 +199,112 @@ impl Undo {
                 .iter()
                 .flat_map(|(f, t)| [f.clone(), t.clone()])
                 .collect(),
+            Undo::Marks(items) => items.iter().map(|i| i.path.clone()).collect(),
             Undo::Group(steps) => steps.iter().flat_map(Undo::paths).collect(),
         }
     }
 }
 
-/// Moves `path` to the Trash. `trash` does the actual work (the platform's Trash, or a
-/// fake one in tests); it returns where the file went, if it can be put back.
+/// Whether something is at `path`, even a broken symlink.
+fn present(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok()
+}
+
+/// The `.xmp` file that travels with `path`, if there is one.
+fn existing_sidecar(path: &Path) -> Option<PathBuf> {
+    Some(marks::sidecar_path(path)).filter(|s| marks::has_sidecar_at(s))
+}
+
+/// Whether the name is in use for a new picture: by a file, or by a `.xmp` left or kept
+/// there, whose mark the newcomer would adopt.
+pub fn taken(path: &Path) -> bool {
+    path.exists() || present(&marks::sidecar_path(path))
+}
+
+/// Moves the picture `from` to `to` and `sidecar` (if any) next to it, with `mover`: both
+/// or neither. Never over another file (a change of case only is fine).
+fn move_pair(
+    from: &Path,
+    to: &Path,
+    sidecar: Option<&Path>,
+    mover: &dyn Fn(&Path, &Path) -> io::Result<()>,
+) -> io::Result<()> {
+    let to_sidecar = marks::sidecar_path(to);
+    let picture_taken = to.exists() && !crate::platform::same_file(from, to);
+    let sidecar_taken = present(&to_sidecar)
+        && !sidecar.is_some_and(|s| crate::platform::same_file(s, &to_sidecar));
+    if picture_taken || sidecar_taken {
+        return Err(io::Error::from(io::ErrorKind::AlreadyExists));
+    }
+    mover(from, to)?;
+    if let Some(sidecar) = sidecar
+        && let Err(e) = mover(sidecar, &to_sidecar)
+    {
+        if let Err(back) = mover(to, from) {
+            log::error!(
+                "{} is left without its {}: {back}",
+                to.display(),
+                sidecar.display()
+            );
+        }
+        return Err(e);
+    }
+    Ok(())
+}
+
+/// `pairs` of a rename set, followed by those of their sidecars. Fails if a target's
+/// sidecar name is held by a `.xmp` that does not move away with the set.
+pub fn with_sidecar_pairs(pairs: &[(PathBuf, PathBuf)]) -> io::Result<Vec<(PathBuf, PathBuf)>> {
+    let leaving: Vec<(PathBuf, PathBuf)> = pairs
+        .iter()
+        .filter_map(|(from, to)| Some((existing_sidecar(from)?, marks::sidecar_path(to))))
+        .collect();
+    for (_, to) in pairs {
+        let sidecar = marks::sidecar_path(to);
+        if present(&sidecar)
+            && !leaving
+                .iter()
+                .any(|(f, _)| crate::platform::same_file(f, &sidecar))
+        {
+            return Err(io::Error::from(io::ErrorKind::AlreadyExists));
+        }
+    }
+    Ok(pairs.iter().cloned().chain(leaving).collect())
+}
+
+/// Moves `path` and its sidecar to the Trash. `trash` does the actual work (the platform's
+/// Trash, or a fake one in tests); it returns where a file went, if it can be put back.
 pub fn trash(
     path: &Path,
-    trash: impl FnOnce(&Path) -> io::Result<Option<PathBuf>>,
+    trash: impl Fn(&Path) -> io::Result<Option<PathBuf>>,
 ) -> io::Result<Option<Undo>> {
+    let sidecar = existing_sidecar(path);
     let trashed = trash(path)?;
+    let trashed_sidecar = match &sidecar {
+        None => None,
+        Some(sidecar) => match trash(sidecar) {
+            Ok(to) => to,
+            Err(e) => {
+                let back = match &trashed {
+                    Some(trashed) => move_file(trashed, path).map_err(|e| e.to_string()),
+                    None => Err("the Trash cannot give files back".to_owned()),
+                };
+                if let Err(back) = back {
+                    log::error!(
+                        "{} is in the Trash without its {}: {back}",
+                        path.display(),
+                        sidecar.display()
+                    );
+                }
+                return Err(e);
+            }
+        },
+    };
     log::info!("trashed {} -> {trashed:?}", path.display());
     Ok(trashed.map(|trashed| Undo::Trashed {
         original: path.to_path_buf(),
         trashed,
+        sidecar: trashed_sidecar,
     }))
 }
 
@@ -228,7 +341,12 @@ pub fn check_new_name(path: &Path, name: &str) -> Result<PathBuf, NameError> {
         return Err(NameError::Invalid);
     }
     let target = path.with_file_name(name);
-    if target.exists() && !crate::platform::same_file(path, &target) {
+    let sidecar = marks::sidecar_path(&target);
+    let picture_taken = target.exists() && !crate::platform::same_file(path, &target);
+    let sidecar_taken =
+        present(&sidecar) && !crate::platform::same_file(&marks::sidecar_path(path), &sidecar);
+    // The unchanged name is always fine.
+    if target != path && (picture_taken || sidecar_taken) {
         return Err(NameError::Exists);
     }
     Ok(target)
@@ -237,9 +355,12 @@ pub fn check_new_name(path: &Path, name: &str) -> Result<PathBuf, NameError> {
 /// Renames `path` to `name` in the same folder.
 pub fn rename(path: &Path, name: &str) -> Result<Undo, RenameError> {
     let target = check_new_name(path, name).map_err(RenameError::Name)?;
-    rename_no_replace(path, &target).map_err(|e| match e.kind() {
-        io::ErrorKind::AlreadyExists => RenameError::Name(NameError::Exists),
-        _ => RenameError::Io(e),
+    let sidecar = existing_sidecar(path);
+    move_pair(path, &target, sidecar.as_deref(), &rename_no_replace).map_err(|e| {
+        match e.kind() {
+            io::ErrorKind::AlreadyExists => RenameError::Name(NameError::Exists),
+            _ => RenameError::Io(e),
+        }
     })?;
     log::info!("renamed {} -> {}", path.display(), target.display());
     Ok(Undo::Moved {
@@ -276,20 +397,44 @@ pub fn free_name(dir: &Path, name: &str, exists: impl Fn(&Path) -> bool) -> Path
         .expect("some number is free")
 }
 
-/// Copies `path` into `dir` (a free name if taken). Returns the new file.
+/// Copies `path` and its sidecar into `dir` (a free name if taken). Returns the new file.
 pub fn copy_to(path: &Path, dir: &Path) -> io::Result<PathBuf> {
     let name = file_name(path)?;
-    let target = free_name(dir, &name, Path::exists);
-    copy_file(path, &target)?;
+    let target = free_name(dir, &name, taken);
+    copy_pair(path, &target, existing_sidecar(path).as_deref(), &copy_file)?;
     log::info!("copied {} -> {}", path.display(), target.display());
     Ok(target)
 }
 
-/// Moves `path` into `dir` (a free name if taken).
+/// Copies the picture and `sidecar` (if any) with `copier`: both or neither.
+fn copy_pair(
+    from: &Path,
+    to: &Path,
+    sidecar: Option<&Path>,
+    copier: &dyn Fn(&Path, &Path) -> io::Result<()>,
+) -> io::Result<()> {
+    copier(from, to)?;
+    if let Some(sidecar) = sidecar
+        && let Err(e) = copier(sidecar, &marks::sidecar_path(to))
+    {
+        // Our own fresh copy: removing it loses nothing.
+        if let Err(back) = std::fs::remove_file(to) {
+            log::error!(
+                "{} is left without its {}: {back}",
+                to.display(),
+                sidecar.display()
+            );
+        }
+        return Err(e);
+    }
+    Ok(())
+}
+
+/// Moves `path` and its sidecar into `dir` (a free name if taken).
 pub fn move_to(path: &Path, dir: &Path) -> io::Result<Undo> {
     let name = file_name(path)?;
-    let target = free_name(dir, &name, Path::exists);
-    move_file(path, &target)?;
+    let target = free_name(dir, &name, taken);
+    move_pair(path, &target, existing_sidecar(path).as_deref(), &move_file)?;
     log::info!("moved {} -> {}", path.display(), target.display());
     Ok(Undo::Moved {
         from: path.to_path_buf(),
@@ -431,7 +576,7 @@ pub fn write_atomic(
         }
         drop(file);
         match options.mode {
-            WriteMode::Replace => std::fs::rename(&tmp, target),
+            WriteMode::Replace => rename_keeping_date(&tmp, target),
             WriteMode::NoReplace => rename_no_replace(&tmp, target),
         }
     })();
@@ -446,12 +591,43 @@ pub fn write_atomic_bytes(target: &Path, bytes: &[u8], options: &WriteOptions) -
     write_atomic(target, options, |f| io::Write::write_all(f, bytes))
 }
 
+/// Renames `from` to `to` (replacing it) and puts the modification date back if the disk
+/// changed it.
+fn rename_keeping_date(from: &Path, to: &Path) -> io::Result<()> {
+    let date = std::fs::metadata(from).and_then(|m| m.modified()).ok();
+    std::fs::rename(from, to)?;
+    if let Some(date) = date
+        && let Err(e) = restore_date(to, date)
+    {
+        log::warn!("date not kept for {}: {e}", to.display());
+    }
+    Ok(())
+}
+
+/// Sets the modification date of `path` to `date` unless it is (nearly) that already.
+fn restore_date(path: &Path, date: SystemTime) -> io::Result<()> {
+    let now = std::fs::metadata(path)?.modified()?;
+    let off = now
+        .duration_since(date)
+        .unwrap_or_else(|earlier| earlier.duration());
+    // Some disks store dates in steps of two seconds.
+    if off <= std::time::Duration::from_secs(2) {
+        return Ok(());
+    }
+    // A write-protected file can still have its date set through a read-only handle.
+    std::fs::File::options()
+        .write(true)
+        .open(path)
+        .or_else(|_| std::fs::File::open(path))?
+        .set_modified(date)
+}
+
 /// Renames `from` to `to`, but never over an existing file (`AlreadyExists`). Only the
 /// case of the name may change on a case-insensitive disk.
 pub fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
     if to.exists() {
         if crate::platform::same_file(from, to) {
-            return std::fs::rename(from, to);
+            return rename_keeping_date(from, to);
         }
         return Err(io::Error::from(io::ErrorKind::AlreadyExists));
     }
@@ -475,7 +651,7 @@ pub fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
         }
         Err(e) => {
             log::debug!("no hard link on this disk ({e}), plain rename");
-            std::fs::rename(from, to)
+            rename_keeping_date(from, to)
         }
     }
 }
@@ -504,15 +680,31 @@ pub fn rename_set(
     let failure = |error: String, cancelled: bool, at_temp: usize, finished: usize| {
         let mut stuck = Vec::new();
         let mut error = error;
+        let lost = |error: &mut String, path: &Path, e: io::Error| {
+            *error = format!("{error}; could not put back {}: {e}", path.display());
+        };
+        let lower = |p: &Path| p.to_string_lossy().to_lowercase();
+        let new_names: HashSet<String> = pairs[..finished].iter().map(|p| lower(&p.1)).collect();
+        let chained = pairs[..finished]
+            .iter()
+            .any(|p| new_names.contains(&lower(&p.0)));
         for i in (0..finished).rev() {
-            if let Err(e) = rename(&pairs[i].1, &pairs[i].0) {
-                error = format!("{error}; could not put back {}: {e}", pairs[i].1.display());
+            let back = if chained { &temps[i] } else { &pairs[i].0 };
+            if let Err(e) = rename(&pairs[i].1, back) {
+                lost(&mut error, &pairs[i].1, e);
                 stuck.push(pairs[i].clone());
             }
         }
-        for i in (finished..at_temp).rev() {
+        for i in (0..at_temp).rev() {
+            if i < finished && (!chained || stuck.contains(&pairs[i])) {
+                continue;
+            }
             if let Err(e) = rename(&temps[i], &pairs[i].0) {
-                error = format!("{error}; could not put back {}: {e}", pairs[i].0.display());
+                lost(&mut error, &pairs[i].0, e);
+                // Better at its new name than at a hidden one.
+                if i < finished && rename(&temps[i], &pairs[i].1).is_ok() {
+                    stuck.push(pairs[i].clone());
+                }
             }
         }
         SetFailure {
@@ -548,9 +740,13 @@ pub fn rename_set(
 }
 
 /// Copies to a temporary file, then renames it to `target` (never over an existing file).
+/// The modification date goes along, as in the Finder.
 fn copy_file(from: &Path, target: &Path) -> io::Result<()> {
     let mut options = WriteOptions::new(WriteMode::NoReplace);
-    options.permissions = std::fs::metadata(from).ok().map(|m| m.permissions());
+    if let Ok(meta) = std::fs::metadata(from) {
+        options.mtime = meta.modified().ok();
+        options.permissions = Some(meta.permissions());
+    }
     write_atomic(target, &options, |out| {
         io::copy(&mut std::fs::File::open(from)?, out).map(drop)
     })
@@ -561,7 +757,11 @@ fn move_file(from: &Path, to: &Path) -> io::Result<()> {
     match rename_no_replace(from, to) {
         Err(e) if e.kind() == io::ErrorKind::CrossesDevices => {
             copy_file(from, to)?;
-            std::fs::remove_file(from)
+            std::fs::remove_file(from).inspect_err(|_| {
+                if std::fs::symlink_metadata(from).is_ok() {
+                    let _ = std::fs::remove_file(to);
+                }
+            })
         }
         other => other,
     }
@@ -797,6 +997,37 @@ pub(crate) mod tests {
         assert_eq!(std::fs::read(&file).unwrap(), b"three");
         assert_eq!(backup_path(&file), dir.join("kep.orig.jpg"));
         assert_eq!(std::fs::read(backup_path(&file)).unwrap(), b"one");
+    }
+
+    #[test]
+    fn a_date_changed_by_the_disk_is_put_back() {
+        let dir = test_dir("restore-date");
+        let file = dir.join("a.jpg");
+        std::fs::write(&file, b"x").unwrap();
+        let read = |p: &Path| std::fs::metadata(p).unwrap().modified().unwrap();
+        let date = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+        // As after a rename on a NAS that sets it to now.
+        restore_date(&file, date).unwrap();
+        assert_eq!(read(&file), date);
+        // Within the two seconds of a coarse disk: left alone.
+        restore_date(&file, date + std::time::Duration::from_secs(1)).unwrap();
+        assert_eq!(read(&file), date);
+        // Also for a write-protected file.
+        let mut permissions = std::fs::metadata(&file).unwrap().permissions();
+        permissions.set_readonly(true);
+        std::fs::set_permissions(&file, permissions).unwrap();
+        #[cfg(unix)]
+        {
+            let later = date + std::time::Duration::from_secs(100);
+            restore_date(&file, later).unwrap();
+            assert_eq!(read(&file), later);
+            restore_date(&file, date).unwrap();
+        }
+        // A copy and a rename keep it.
+        copy_file(&file, &dir.join("b.jpg")).unwrap();
+        assert_eq!(read(&dir.join("b.jpg")), date);
+        rename_no_replace(&file, &dir.join("c.jpg")).unwrap();
+        assert_eq!(read(&dir.join("c.jpg")), date);
     }
 
     #[test]

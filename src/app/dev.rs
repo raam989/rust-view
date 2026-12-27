@@ -6,6 +6,7 @@ use std::time::Instant;
 use eframe::egui;
 
 use super::RustViewApp;
+use crate::editor::region::Region;
 use crate::editor::retouch::RegionShape;
 use crate::viewer::input::Action;
 
@@ -93,6 +94,41 @@ fn dev_click(name: &str, ctx: &egui::Context) -> bool {
     true
 }
 
+/// Developer actions `slider-drag:FRACTION` (press the folder slider, or move the held
+/// mouse, to that part of it) and `slider-release`.
+fn dev_slider(name: &str, slider: Option<egui::Rect>, ctx: &egui::Context) -> bool {
+    let fraction = match name.strip_prefix("slider-drag:") {
+        Some(f) => f.parse::<f32>().ok(),
+        None if name == "slider-release" => None,
+        None => return false,
+    };
+    let Some(rect) = slider else {
+        log::warn!("{name}: the folder slider is not on screen");
+        return true;
+    };
+    let (down, at) = ctx.input(|i| (i.pointer.primary_down(), i.pointer.latest_pos()));
+    let pos = match fraction {
+        Some(f) => egui::pos2(rect.left() + rect.width() * f, rect.center().y),
+        None => at.unwrap_or(rect.center()),
+    };
+    let button = |pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    if let Ok(mut events) = INJECTED.lock() {
+        events.push(egui::Event::PointerMoved(pos));
+        match fraction {
+            Some(_) if !down => events.push(button(true)),
+            Some(_) => {}
+            None => events.push(button(false)),
+        }
+    }
+    ctx.request_repaint();
+    true
+}
+
 /// The action behind a `--action` name.
 fn dev_action(name: &str) -> Option<Action> {
     use crate::decode::Orientation;
@@ -114,15 +150,28 @@ fn dev_action(name: &str) -> Option<Action> {
         "save" => Action::Save,
         "grid" => Action::ToggleGrid,
         "info" => Action::ToggleInfo,
+        "keep-zoom" => Action::ToggleKeepZoom,
+        "compare" => Action::ToggleCompare,
+        "compare-switch" => Action::CompareSwitch,
+        "compare-link" => Action::CompareLink,
+        "paste" => Action::PasteClipboard,
+        "always-on-top" => Action::ToggleAlwaysOnTop,
         "esc" => Action::Escape,
         "guide-grid" => Action::ToggleGuideGrid,
         "fullscreen" => Action::ToggleFullscreen,
+        "pause" => Action::TogglePause,
+        "faster" => Action::Speed(1),
+        "slower" => Action::Speed(-1),
+        "mute" => Action::ToggleMute,
         _ => return None,
     })
 }
 
 impl RustViewApp {
     pub(super) fn dev_pump(&mut self, ctx: &egui::Context) {
+        if !self.dev.actions.is_empty() || self.dev.screenshot.is_some() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaintWhileHidden);
+        }
         let editor_idle = self
             .edit
             .editor
@@ -134,10 +183,12 @@ impl RustViewApp {
             ctx.request_repaint_after(t - Instant::now());
             return;
         }
-        if (self.drawn.is_some() || self.grid.is_some())
+        if (self.drawn.is_some() || self.grid.is_some() || self.wanted.is_none() || self.editing())
             && self.frames > 5
             && editor_idle
             && self.grid_op.is_none()
+            && !self.marks.holding()
+            && self.opening.is_none()
             && !self.dev.actions.is_empty()
         {
             let name = self.dev.actions.remove(0);
@@ -148,16 +199,37 @@ impl RustViewApp {
                 .and_then(|m| m.parse::<u64>().ok())
             {
                 self.dev.last_action = Some(Instant::now() + std::time::Duration::from_millis(ms));
+                // Without a next frame the wait would never be looked at.
+                ctx.request_repaint();
                 return;
             }
             match dev_action(&name) {
                 Some(action) => self.run(action, ctx),
+                None if dev_slider(&name, self.info_bar.slider_rect(), ctx) => {}
                 None if self.dev_exif_date(&name, ctx) => {}
                 None if self.dev_iptc(&name, ctx) => {}
                 None if self.dev_batch(&name, ctx) => {}
                 None if self.dev_search(&name) => {}
+                None if self.dev_recent(&name) => {}
+                None if self.dev_marks(&name) => {}
+                None if self.dev_filter(&name) => {}
+                None if self.dev_purge(&name) => {}
                 None if self.dev_slideshow(&name, ctx) => {}
                 None if self.dev_screenshot(&name) => {}
+                None if self.dev_paste(&name, ctx) => {}
+                None if self.dev_animation(&name, ctx) => {}
+                None if self.dev_video(&name) => {}
+                None if let Some(target) = name.strip_prefix("save-frame:") => {
+                    match (self.wanted.clone(), self.visible_frame()) {
+                        (Some(source), Some(frame)) => {
+                            self.save_frame(frame, source, target.into());
+                        }
+                        _ => log::warn!("--action {name}: no animation on screen"),
+                    }
+                }
+                None if name == "speed-list" => {
+                    egui::Popup::open_id(ctx, crate::viewer::playback_bar::speed_popup_id());
+                }
                 None if name == "settings" => self.settings_open = true,
                 None if name == "key-esc" || name == "key-esc-down" => {
                     let presses: &[bool] = if name == "key-esc" {
@@ -178,6 +250,30 @@ impl RustViewApp {
                     }
                     ctx.request_repaint();
                 }
+                None if let Some(size) = name.strip_prefix("resize-window:") => {
+                    if let Some((w, h)) = size.split_once('x')
+                        && let (Ok(w), Ok(h)) = (w.parse(), h.parse())
+                    {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(w, h)));
+                    }
+                }
+                None if let Some(key) =
+                    name.strip_prefix("key:").and_then(egui::Key::from_name) =>
+                {
+                    if let Ok(mut events) = INJECTED.lock() {
+                        for pressed in [true, false] {
+                            events.push(egui::Event::Key {
+                                key,
+                                physical_key: None,
+                                pressed,
+                                repeat: false,
+                                modifiers: egui::Modifiers::NONE,
+                            });
+                        }
+                    }
+                    ctx.request_repaint();
+                }
+                None if name == "context-menu" => self.dev.menu_demo = true,
                 None if name == "help" => self.help_open = true,
                 None if name == "about" => self.about_open = true,
                 None if name == "update-demo" => crate::update::pretend_newer("9.9.9"),
@@ -244,6 +340,10 @@ impl RustViewApp {
                 };
                 let grid = editor.crop_grid(self.settings.lossless_crop);
                 editor.crop.set_px(r, size, grid);
+            }
+            // `turn-selection:DEG`: turns the selection (pixelate or blur, after `select`).
+            turn if turn.starts_with("turn-selection:") => {
+                editor.crop.angle = turn["turn-selection:".len()..].parse().unwrap_or(0.0);
             }
             "straighten" => {
                 self.edit_command(Command::Straighten, ctx);
@@ -356,14 +456,16 @@ impl RustViewApp {
                 if let [x, y, w, h] = v[..] {
                     let [iw, ih] = size.map(|n| n as f32);
                     let op = crate::editor::paint::PaintOp::Pixelate {
-                        rect: crate::editor::pixels::PxRect {
-                            x: (iw * x) as usize,
-                            y: (ih * y) as usize,
-                            w: (iw * w) as usize,
-                            h: (ih * h) as usize,
-                        },
+                        region: Region::upright(
+                            crate::editor::pixels::PxRect {
+                                x: (iw * x) as usize,
+                                y: (ih * y) as usize,
+                                w: (iw * w) as usize,
+                                h: (ih * h) as usize,
+                            },
+                            RegionShape::default(),
+                        ),
                         block: (iw / 70.0).max(4.0) as usize,
-                        shape: RegionShape::default(),
                     };
                     self.apply_paint(crate::editor::ops::Op::Paint(std::sync::Arc::new(op)));
                 } else {
@@ -400,9 +502,62 @@ impl RustViewApp {
                 }
             }
             "close" => self.edit_command(Command::Close, ctx),
+            "panel-switch" => self.edit_command(Command::SwitchPanel, ctx),
             pick if pick.starts_with("pick-color:") => self.dev_pick_color(pick, ctx),
             _ => log::warn!("unknown --action {name}"),
         }
+    }
+
+    /// `video-speed:X` sets the speed, `video-log` writes time and speed into the log.
+    fn dev_video(&mut self, name: &str) -> bool {
+        if !name.starts_with("video-") {
+            return false;
+        }
+        let Some(player) = self.video.player() else {
+            log::warn!("--action {name}: no video player");
+            return true;
+        };
+        if let Some(speed) = name
+            .strip_prefix("video-speed:")
+            .and_then(|v| v.parse().ok())
+        {
+            player.set_speed(speed);
+        } else if name == "video-log" {
+            let p = &player.props;
+            log::info!("video-log: time {:.2} s, speed {}", p.time, p.speed);
+        } else {
+            log::warn!("unknown --action {name}");
+        }
+        true
+    }
+
+    /// `anim-speed:X`, `anim-seek:N` (from 1), `anim-loop-off`.
+    /// The frames arrive after the first picture: put a `wait:500` before these.
+    fn dev_animation(&mut self, name: &str, ctx: &egui::Context) -> bool {
+        if !name.starts_with("anim-") {
+            return false;
+        }
+        let now = ctx.input(|i| i.time);
+        let Some(playback) = self.playback() else {
+            log::warn!("--action {name}: no animation on screen");
+            return true;
+        };
+        if let Some(speed) = name
+            .strip_prefix("anim-speed:")
+            .and_then(|v| v.parse().ok())
+        {
+            playback.set_speed(speed, now);
+        } else if let Some(frame) = name
+            .strip_prefix("anim-seek:")
+            .and_then(|v| v.parse::<usize>().ok())
+        {
+            playback.seek(frame.saturating_sub(1));
+        } else if name == "anim-loop-off" {
+            playback.looping = false;
+        } else {
+            log::warn!("unknown --action {name}");
+        }
+        true
     }
 
     /// `--screenshot FILE`: once something is on screen and animations settled, saves the
@@ -417,6 +572,7 @@ impl RustViewApp {
                 || (matches!(e.tool, crate::editor::Tool::Effect(_)) && e.effect.pending())
         });
         let ready = ready
+            && !self.marks.busy()
             && self.dev.actions.is_empty()
             && !editor_busy
             && self
@@ -521,26 +677,22 @@ fn dev_paint_ops(name: &str, size: [usize; 2]) -> Vec<crate::editor::ops::Op> {
         ],
         "round-pixelate-demo" => vec![
             PaintOp::Pixelate {
-                rect: rect(0.3, 0.25, 0.4, 0.5),
+                region: Region::upright(rect(0.3, 0.25, 0.4, 0.5), RegionShape::Ellipse),
                 block: (w / 40.0).max(4.0) as usize,
-                shape: RegionShape::Ellipse,
             },
             PaintOp::Blur {
-                rect: rect(0.05, 0.05, 0.2, 0.25),
+                region: Region::upright(rect(0.05, 0.05, 0.2, 0.25), RegionShape::Ellipse),
                 radius: (w / 60.0).max(3.0) as usize,
-                shape: RegionShape::Ellipse,
             },
         ],
         "retouch-demo" => vec![
             PaintOp::Pixelate {
-                rect: rect(0.05, 0.05, 0.25, 0.3),
+                region: Region::upright(rect(0.05, 0.05, 0.25, 0.3), Default::default()),
                 block: (w / 60.0).max(4.0) as usize,
-                shape: Default::default(),
             },
             PaintOp::Blur {
-                rect: rect(0.35, 0.05, 0.25, 0.3),
+                region: Region::upright(rect(0.35, 0.05, 0.25, 0.3), Default::default()),
                 radius: (w / 100.0).max(3.0) as usize,
-                shape: Default::default(),
             },
             PaintOp::Clone {
                 points: vec![p(0.7, 0.2), p(0.9, 0.2)],

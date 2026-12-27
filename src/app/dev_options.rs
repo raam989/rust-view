@@ -12,6 +12,15 @@ pub struct DevOptions {
     pub window_size: Option<[f32; 2]>,
     /// Actions to run once the first image is on screen (`--action`).
     pub actions: Vec<String>,
+    /// Stands in for the clipboard in a developer run (the user's is never read then).
+    #[cfg(feature = "dev-tools")]
+    pub clipboard: Option<crate::platform::ClipboardContent>,
+    /// `context-menu`: the viewer's menu is drawn at a fixed place.
+    #[cfg(feature = "dev-tools")]
+    pub menu_demo: bool,
+    /// `places-menu:…`: which list of the context menu is drawn.
+    #[cfg_attr(not(feature = "dev-tools"), allow(dead_code))]
+    pub places_demo: Option<String>,
     /// Time of the last action (the screenshot waits for dialogs to fade in).
     #[cfg(feature = "dev-tools")]
     pub last_action: Option<std::time::Instant>,

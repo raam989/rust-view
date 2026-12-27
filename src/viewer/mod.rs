@@ -1,8 +1,13 @@
 //! The image on screen: textures, drawing, zoom and pan.
 
 pub mod animation;
+pub mod animation_bar;
+pub mod folder_slider;
+pub mod frame_export;
 pub mod info_bar;
 pub mod input;
+pub mod linked;
+pub mod playback_bar;
 pub mod tiles;
 pub mod view;
 
@@ -10,10 +15,13 @@ use eframe::egui::{
     self, Color32, ColorImage, Mesh, Pos2, Rect, TextureHandle, TextureOptions, Vec2,
 };
 
-use crate::decode::Orientation;
+use std::sync::Arc;
+
 use crate::decode::animation::Frame;
+use crate::decode::{self, Orientation};
 use crate::loader::Prepared;
 use animation::Playback;
+use frame_export::VisibleFrame;
 use tiles::TilePixels;
 
 /// Texture settings for images.
@@ -30,6 +38,20 @@ struct Tile {
     uv: Rect,
 }
 
+/// How many pixels fit into `max_bytes` of textures, counted as `memory_bytes` does.
+pub fn texture_pixels(max_bytes: usize) -> usize {
+    max_bytes / 4 / 4 * 3
+}
+
+/// Why an animation is not shown whole.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum AnimationLimit {
+    /// Only the first this many frames fit into memory.
+    FirstFrames(usize),
+    /// Too large to play at all.
+    StillOnly,
+}
+
 /// The image currently on screen.
 pub struct ShownImage {
     tiles: Vec<Tile>,
@@ -43,12 +65,16 @@ pub struct ShownImage {
     pub file_size: u64,
     /// A full resolution decode was requested (for zooming in).
     pub full_requested: bool,
+    /// The byte limit of a compared pair that made this version smaller than it could be.
+    pub held_at: Option<usize>,
     /// The file may be animated: its frames are decoded once it is shown.
     pub may_animate: bool,
     /// The frames were requested (or arrived).
     pub frames_requested: bool,
     /// Frames of an animated image (arrive after the first frame).
     pub animation: Option<Playback>,
+    /// Set when the file's animation is too large to show whole.
+    pub animation_limit: Option<AnimationLimit>,
     /// Frame index whose pixels are in the texture.
     uploaded_frame: usize,
 }
@@ -75,11 +101,47 @@ impl ShownImage {
             has_alpha: prepared.has_alpha,
             file_size: prepared.file_size,
             full_requested: !prepared.refinable,
+            held_at: None,
             may_animate: prepared.may_animate,
             frames_requested: false,
             animation: None,
+            animation_limit: None,
             uploaded_frame: 0,
         }
+    }
+
+    /// This version was made smaller to fit into `max_bytes`: the same limit cannot bring
+    /// anything more.
+    pub fn hold_at(&mut self, max_bytes: usize) {
+        self.held_at = Some(max_bytes);
+        self.full_requested = true;
+    }
+
+    /// Whether a full resolution request can still bring something sharper, under
+    /// `max_bytes` of texture memory if there is a limit.
+    pub fn wants_full(&self, max_bytes: Option<usize>) -> bool {
+        let raised = self
+            .held_at
+            .is_some_and(|held| max_bytes.is_none_or(|max| max > held));
+        (!self.full_requested || raised)
+            && max_bytes.is_none_or(|max| {
+                let [w, h] = self.display_size;
+                decode::largest_within(self.format, [w, h], texture_pixels(max))
+                    > self.texture_pixels()
+            })
+    }
+
+    /// Smaller than the file because the full picture does not fit into `max_bytes`.
+    pub fn reduced_by(&self, max_bytes: usize) -> bool {
+        let [w, h] = self.display_size;
+        self.format != "SVG" && self.texture_pixels() < w * h && texture_pixels(max_bytes) < w * h
+    }
+
+    fn texture_pixels(&self) -> usize {
+        self.tiles
+            .iter()
+            .map(|t| t.texture.resolution()[0] * t.texture.resolution()[1])
+            .sum()
     }
 
     /// Approximate memory: GPU textures (4 bytes per pixel plus one third for the mipmaps)
@@ -93,9 +155,13 @@ impl ShownImage {
         gpu + self.animation.as_ref().map_or(0, Playback::bytes)
     }
 
-    /// Attaches the frames of an animation. Ignored if they do not fit the texture
-    /// (a tiled giant animation plays as a still image).
-    pub fn set_animation(&mut self, frames: Vec<Frame>) {
+    /// Attaches the frames of an animation; `cut`: the file has more than these. A tiled
+    /// giant animation (frames that do not fit the texture) plays as a still image.
+    pub fn set_animation(&mut self, frames: Vec<Frame>, cut: bool) {
+        if frames.len() < 2 {
+            self.animation_limit = cut.then_some(AnimationLimit::StillOnly);
+            return;
+        }
         let fits = match self.tiles.as_slice() {
             [tile] => frames
                 .iter()
@@ -103,11 +169,26 @@ impl ShownImage {
             _ => false,
         };
         if fits {
+            self.animation_limit = cut.then_some(AnimationLimit::FirstFrames(frames.len()));
             self.animation = Some(Playback::new(frames));
             self.uploaded_frame = 0;
         } else {
             log::warn!("animation frames do not fit the texture, shown as still image");
+            self.animation_limit = Some(AnimationLimit::StillOnly);
         }
+    }
+
+    /// The animation frame in the texture now, with how it is turned on screen. None for a
+    /// still image (and until the frames are decoded).
+    pub fn visible_frame(&self) -> Option<VisibleFrame> {
+        let playback = self.animation.as_ref()?;
+        let frame = playback.frames.get(self.uploaded_frame)?;
+        Some(VisibleFrame {
+            image: Arc::clone(&frame.image),
+            orientation: self.orientation,
+            index: self.uploaded_frame,
+            count: playback.frames.len(),
+        })
     }
 
     /// Moves the animation to the frame due at `now` and uploads it if it changed.
@@ -208,5 +289,101 @@ impl Checkerboard {
             Pos2::new(rect.width() / (2.0 * cell), rect.height() / (2.0 * cell)),
         );
         painter.image(self.texture.id(), rect, uv, Color32::WHITE);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn shown(ctx: &egui::Context, size: [usize; 2]) -> ShownImage {
+        let image = ColorImage::filled(size, Color32::BLACK);
+        ShownImage::upload(
+            ctx,
+            std::path::Path::new("a.gif"),
+            Prepared {
+                tiles: tiles::split(image, tiles::MAX_TILE_SIDE),
+                original_size: size,
+                texture_width: size[0],
+                orientation: Orientation::Normal,
+                format: "GIF",
+                has_alpha: false,
+                file_size: 1,
+                refinable: false,
+                may_animate: true,
+            },
+        )
+    }
+
+    fn frames(n: usize, size: [usize; 2]) -> Vec<Frame> {
+        (0..n)
+            .map(|i| Frame {
+                image: Arc::new(ColorImage::filled(size, Color32::from_gray(i as u8 * 10))),
+                delay_ms: 100,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_copied_frame_is_the_visible_one() {
+        let ctx = egui::Context::default();
+        let mut image = shown(&ctx, [3, 2]);
+        assert!(image.visible_frame().is_none(), "frames not decoded yet");
+        image.set_animation(frames(5, [3, 2]), false);
+        image.animate(0.0);
+        image.animation.as_mut().unwrap().step(3);
+        // Not yet uploaded: the screen still shows the first one.
+        assert_eq!(image.visible_frame().unwrap().index, 0);
+        image.animate(0.1);
+        image.reorient(Orientation::Rotate90);
+        let frame = image.visible_frame().unwrap();
+        assert_eq!((frame.index, frame.count), (3, 5));
+        assert_eq!(frame.upright().resolution(), [2, 3]);
+        assert_eq!(frame.upright().pixels()[0], Color32::from_gray(30));
+    }
+
+    #[test]
+    fn too_large_animations_say_so() {
+        let ctx = egui::Context::default();
+        let limit = |frames: Vec<Frame>, cut: bool| {
+            let mut image = shown(&ctx, [3, 2]);
+            image.set_animation(frames, cut);
+            (image.animation.is_some(), image.animation_limit)
+        };
+        assert_eq!(limit(frames(3, [3, 2]), false), (true, None));
+        assert_eq!(
+            limit(frames(3, [3, 2]), true),
+            (true, Some(AnimationLimit::FirstFrames(3)))
+        );
+        let still = (false, Some(AnimationLimit::StillOnly));
+        assert_eq!(limit(frames(1, [3, 2]), true), still);
+        assert_eq!(limit(Vec::new(), true), still);
+        // Frames that do not fit the texture.
+        assert_eq!(limit(frames(3, [4, 4]), false), still);
+        assert_eq!(limit(frames(1, [3, 2]), false), (false, None));
+    }
+
+    #[test]
+    fn a_held_version_is_not_asked_for_again_under_the_same_limit() {
+        let ctx = egui::Context::default();
+        let bytes = |pixels: usize| pixels * 16 / 3 + 16;
+        // A reduced JPEG, half of 800 x 400.
+        let mut image = shown(&ctx, [400, 200]);
+        image.display_size = [800, 400];
+        image.format = "JPEG";
+        image.full_requested = false;
+        assert!(image.wants_full(None));
+        // Nothing larger than what is shown fits: not even asked once.
+        assert!(!image.wants_full(Some(bytes(400 * 200))));
+        assert!(image.wants_full(Some(bytes(600 * 300))));
+        image.hold_at(bytes(200_000));
+        assert!(!image.wants_full(Some(bytes(200_000))));
+        // A raised limit or a single picture can bring more.
+        assert!(image.wants_full(Some(bytes(400_000))));
+        assert!(image.wants_full(None));
+        // Sharp already, or asked for: nothing changes without a limit.
+        let mut full = shown(&ctx, [3, 2]);
+        full.full_requested = true;
+        assert!(!full.wants_full(None));
     }
 }

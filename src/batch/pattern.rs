@@ -345,7 +345,8 @@ pub fn rename_all_with(
     loop {
         let leaving: HashSet<String> = movers.iter().map(|&i| key(&paths[i])).collect();
         let before = movers.len();
-        movers.retain(|&i| !targets[i].exists() || leaving.contains(&key(&targets[i])));
+        // A `.xmp` at the new name blocks too, unless its picture moves away with it.
+        movers.retain(|&i| !files::taken(&targets[i]) || leaving.contains(&key(&targets[i])));
         s.skipped_blocked += before - movers.len();
         if movers.len() == before {
             break;
@@ -355,16 +356,29 @@ pub fn rename_all_with(
         .iter()
         .map(|&i| (paths[i].clone(), targets[i].clone()))
         .collect();
-    match files::rename_set(&pairs, rename, Some(p.cancel)) {
+    // The summary and its undo list pictures only.
+    let result = files::with_sidecar_pairs(&pairs)
+        .map_err(|e| files::SetFailure {
+            error: e.to_string(),
+            cancelled: false,
+            stuck: Vec::new(),
+        })
+        .and_then(|all| files::rename_set(&all, rename, Some(p.cancel)));
+    match result {
         Ok(()) => {
             s.done = pairs.len();
             s.renamed = pairs;
         }
         Err(f) => {
+            let (stuck, sidecars): (Vec<_>, Vec<_>) =
+                f.stuck.into_iter().partition(|pair| pairs.contains(pair));
+            for (from, to) in sidecars {
+                log::error!("sidecar {} is left at {}", from.display(), to.display());
+            }
             s.cancelled = f.cancelled;
-            s.failed += pairs.len() - f.stuck.len();
-            s.done = f.stuck.len();
-            s.renamed = f.stuck;
+            s.failed += pairs.len() - stuck.len();
+            s.done = stuck.len();
+            s.renamed = stuck;
             s.first_error.get_or_insert(f.error);
         }
     }

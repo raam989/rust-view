@@ -5,7 +5,10 @@
 
 use eframe::egui::{Pos2, Rect, Vec2, pos2, vec2};
 
+use super::effects::watermark::{angle_towards, rotate_vec, wrap_degrees};
 use super::pixels::PxRect;
+use super::region::Region;
+use super::retouch::RegionShape;
 
 /// Aspect ratio choices of the crop tool.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,22 +53,45 @@ struct Drag {
     start: Pos2,
 }
 
+/// Where the rotation handle is: beside or inside one of the frame's sides.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HandleSpot {
+    /// The side, as in `Hit::Handle`.
+    pub side: [f32; 2],
+    pub inside: bool,
+}
+
+/// Turning the selection.
+#[derive(Debug, Clone, Copy)]
+struct Turning {
+    /// Direction of the pointer from the middle, and the angle of the frame, at the start.
+    pointer: f32,
+    angle: f32,
+    spot: HandleSpot,
+}
+
 #[derive(Debug, Clone)]
 pub struct CropTool {
+    /// The selection, before turning.
     pub sel: Option<Rect>,
+    /// Pixelate and blur: degrees, clockwise around the middle of `sel`. 0 for cropping.
+    pub angle: f32,
     pub aspect: Aspect,
     /// Taller than wide (the ratio turned).
     pub portrait: bool,
     drag: Option<Drag>,
+    turning: Option<Turning>,
 }
 
 impl Default for CropTool {
     fn default() -> Self {
         Self {
             sel: None,
+            angle: 0.0,
             aspect: Aspect::Free,
             portrait: false,
             drag: None,
+            turning: None,
         }
     }
 }
@@ -85,7 +111,54 @@ impl CropTool {
     }
 
     pub fn dragging(&self) -> bool {
-        self.drag.is_some()
+        self.drag.is_some() || self.turning.is_some()
+    }
+
+    /// Where the rotation handle was when the turning drag began; it stays there.
+    pub fn turning(&self) -> Option<HandleSpot> {
+        self.turning.map(|t| t.spot)
+    }
+
+    pub fn start_turn(&mut self, pos: Pos2, spot: HandleSpot) {
+        if let Some(r) = self.sel {
+            self.turning = Some(Turning {
+                pointer: angle_towards(r.center().into(), pos.into()),
+                angle: self.angle,
+                spot,
+            });
+        }
+    }
+
+    /// The pointer moved to `pos` while turning. The angle goes in steps of `step` degrees.
+    pub fn turn_to(&mut self, pos: Pos2, step: f32) {
+        if let (Some(t), Some(r)) = (self.turning, self.sel) {
+            let now = angle_towards(r.center().into(), pos.into());
+            let angle = t.angle + now - t.pointer;
+            self.angle = wrap_degrees((angle / step).round() * step);
+        }
+    }
+
+    /// Back to an upright selection inside the image (for cropping).
+    pub fn set_upright(&mut self, image: [usize; 2]) {
+        self.angle = 0.0;
+        self.sel = self
+            .sel
+            .map(|r| r.intersect(image_bounds(image)))
+            .filter(|r| r.width() >= MIN_SIDE && r.height() >= MIN_SIDE);
+    }
+
+    /// The area pixelate and blur act on. Upright it is whole pixels inside the image.
+    pub fn region(&self, image: [usize; 2], shape: RegionShape) -> Option<Region> {
+        if self.angle == 0.0 {
+            return Some(Region::upright(self.px(image)?, shape));
+        }
+        let r = self.sel?;
+        Some(Region {
+            centre: r.center().into(),
+            size: r.size().into(),
+            angle: self.angle,
+            shape,
+        })
     }
 
     /// What is under `pos`. `tolerance`: handle size in image pixels.
@@ -93,6 +166,7 @@ impl CropTool {
         let Some(r) = self.sel else {
             return Hit::New(pos);
         };
+        let p = r.center() + turn(pos - r.center(), -self.angle);
         let side = |v: f32, lo: f32, hi: f32| -> Option<i8> {
             if (v - lo).abs() <= tolerance {
                 Some(-1)
@@ -105,8 +179,8 @@ impl CropTool {
             }
         };
         match (
-            side(pos.x, r.left(), r.right()),
-            side(pos.y, r.top(), r.bottom()),
+            side(p.x, r.left(), r.right()),
+            side(p.y, r.top(), r.bottom()),
         ) {
             (Some(0), Some(0)) => Hit::Inside,
             (Some(hx), Some(hy)) => Hit::Handle(hx, hy),
@@ -116,6 +190,9 @@ impl CropTool {
 
     pub fn start_drag(&mut self, pos: Pos2, tolerance: f32) {
         let hit = self.hit(pos, tolerance);
+        if matches!(hit, Hit::New(_)) {
+            self.angle = 0.0;
+        }
         self.drag = Some(Drag {
             hit,
             start_rect: self.sel.unwrap_or(Rect::NOTHING),
@@ -126,8 +203,12 @@ impl CropTool {
     /// The pointer moved to `pos` while dragging.
     pub fn drag_to(&mut self, pos: Pos2, image: [usize; 2], grid: Option<Grid>) {
         let Some(d) = self.drag else { return };
-        let bounds = Rect::from_min_size(Pos2::ZERO, vec2(image[0] as f32, image[1] as f32));
+        let bounds = image_bounds(image);
         let ratio = self.ratio(image);
+        if self.angle != 0.0 {
+            self.sel = Some(drag_turned(d, pos, self.angle, ratio, bounds));
+            return;
+        }
         let rect = drag_rect(d.hit, d.start_rect, d.start, pos, ratio, bounds);
         self.sel = Some(snap(rect, grid, bounds));
     }
@@ -135,6 +216,7 @@ impl CropTool {
     /// The drag ended. A selection too small to see is dropped.
     pub fn end_drag(&mut self) {
         self.drag = None;
+        self.turning = None;
         if self
             .sel
             .is_some_and(|r| r.width() < MIN_SIDE || r.height() < MIN_SIDE)
@@ -160,17 +242,19 @@ impl CropTool {
 
     /// Typed values from the toolbar.
     pub fn set_px(&mut self, r: PxRect, image: [usize; 2], grid: Option<Grid>) {
-        let bounds = Rect::from_min_size(Pos2::ZERO, vec2(image[0] as f32, image[1] as f32));
+        let bounds = image_bounds(image);
+        self.angle = 0.0;
         let rect = Rect::from_min_size(pos2(r.x as f32, r.y as f32), vec2(r.w as f32, r.h as f32));
         self.sel = Some(snap(rect.intersect(bounds), grid, bounds));
     }
 
     /// The aspect ratio (or its direction) changed: fit the selection to it, centred.
     pub fn apply_ratio(&mut self, image: [usize; 2], grid: Option<Grid>) {
-        let bounds = Rect::from_min_size(Pos2::ZERO, vec2(image[0] as f32, image[1] as f32));
+        let bounds = image_bounds(image);
         let Some(ratio) = self.ratio(image) else {
             return;
         };
+        self.angle = 0.0;
         let base = self.sel.unwrap_or(bounds);
         let area = base.width() * base.height();
         let mut size = vec2((area * ratio).sqrt(), (area / ratio).sqrt());
@@ -181,6 +265,30 @@ impl CropTool {
         let rect = Rect::from_center_size(base.center(), size);
         self.sel = Some(snap(keep_inside(rect, bounds), grid, bounds));
     }
+}
+
+fn image_bounds(image: [usize; 2]) -> Rect {
+    Rect::from_min_size(Pos2::ZERO, vec2(image[0] as f32, image[1] as f32))
+}
+
+/// `v` turned clockwise.
+pub fn turn(v: Vec2, degrees: f32) -> Vec2 {
+    rotate_vec(v.into(), degrees).into()
+}
+
+/// The unturned frame of a selection turned by `angle`, after dragging it to `now`. It may
+/// hang over the edge of the image, so a turned area can reach into the corners.
+fn drag_turned(d: Drag, now: Pos2, angle: f32, ratio: Option<f32>, bounds: Rect) -> Rect {
+    let r = d.start_rect;
+    let c = r.center();
+    if d.hit == Hit::Inside {
+        let centre = bounds.clamp(c + (now - d.start));
+        return Rect::from_center_size(centre, r.size());
+    }
+    let everywhere = Rect::from_center_size(c, Vec2::splat(1.0e6));
+    let moved = c + turn(now - d.start, -angle);
+    let out = drag_rect(d.hit, r, c, moved, ratio, everywhere);
+    Rect::from_center_size(c + turn(out.center() - c, angle), out.size())
 }
 
 /// The selection after dragging from `start` to `now`.
@@ -458,5 +566,95 @@ mod tests {
         t.drag_to(pos2(11.0, 11.0), IMG, None);
         t.end_drag();
         assert_eq!(t.sel, None);
+    }
+
+    fn turned(angle: f32) -> CropTool {
+        CropTool {
+            sel: Some(Rect::from_min_max(pos2(100.0, 130.0), pos2(200.0, 170.0))),
+            angle,
+            ..Default::default()
+        }
+    }
+
+    /// A point of the turned frame: -1..1 from the middle to the sides.
+    fn point(t: &CropTool, x: f32, y: f32) -> Pos2 {
+        let r = t.sel.unwrap();
+        let v = vec2(x * r.width() / 2.0, y * r.height() / 2.0);
+        r.center() + turn(v, t.angle)
+    }
+
+    const SPOT: HandleSpot = HandleSpot {
+        side: [0.0, -1.0],
+        inside: false,
+    };
+
+    #[test]
+    fn turning_follows_the_pointer_from_where_it_was_taken() {
+        let mut t = turned(0.0);
+        t.start_turn(pos2(150.0, 100.0), SPOT); // above the middle
+        assert!(t.dragging());
+        t.turn_to(pos2(200.0, 150.0), 1.0); // right of it: a quarter turn, clockwise
+        assert_eq!(t.angle, 90.0);
+        // Shift: 15 degree steps.
+        let p = pos2(150.0, 150.0) + turn(vec2(0.0, -50.0), 40.0);
+        t.turn_to(p, 15.0);
+        assert_eq!(t.angle, 45.0);
+        t.end_drag();
+        assert!(!t.dragging());
+        // Taken anywhere, the frame does not jump at the start.
+        t.start_turn(pos2(170.0, 190.0), SPOT);
+        t.turn_to(pos2(170.0, 190.0), 1.0);
+        assert_eq!(t.angle, 45.0);
+    }
+
+    #[test]
+    fn a_turned_frame_is_hit_where_it_is_seen() {
+        let t = turned(30.0);
+        assert_eq!(t.hit(point(&t, 1.0, 1.0), 4.0), Hit::Handle(1, 1));
+        assert_eq!(t.hit(point(&t, 0.0, -1.0), 4.0), Hit::Handle(0, -1));
+        assert_eq!(t.hit(point(&t, 0.5, 0.5), 4.0), Hit::Inside);
+        // A point near the corner of the frame before turning is outside now.
+        let corner = pos2(195.0, 135.0);
+        assert_eq!(t.hit(corner, 4.0), Hit::New(corner));
+    }
+
+    #[test]
+    fn resizing_a_turned_frame_keeps_the_opposite_side_and_the_angle() {
+        for angle in [30.0, -75.0, 160.0] {
+            for (hx, hy) in [(1.0, 1.0), (-1.0, 1.0), (0.0, -1.0), (1.0, 0.0)] {
+                let mut t = turned(angle);
+                let (from, still) = (point(&t, hx, hy), point(&t, -hx, -hy));
+                t.start_drag(from, 4.0);
+                t.drag_to(from + turn(vec2(hx * 20.0, hy * 10.0), angle), IMG, None);
+                let r = t.sel.unwrap();
+                assert!((r.width() - 100.0 - hx.abs() * 20.0).abs() < 0.01, "{r:?}");
+                assert!((r.height() - 40.0 - hy.abs() * 10.0).abs() < 0.01, "{r:?}");
+                let now = point(&t, -hx, -hy);
+                assert!(now.distance(still) < 0.01, "{angle} {hx} {hy}");
+                assert_eq!(t.angle, angle);
+            }
+        }
+    }
+
+    #[test]
+    fn a_turned_frame_moves_with_its_middle_inside_the_image() {
+        let mut t = turned(45.0);
+        t.start_drag(pos2(150.0, 150.0), 4.0);
+        t.drag_to(pos2(1000.0, 160.0), IMG, None);
+        let r = t.sel.unwrap();
+        assert_eq!(r.center(), pos2(400.0, 160.0));
+        assert_eq!(r.size(), vec2(100.0, 40.0));
+        assert_eq!(t.region(IMG, RegionShape::Rect).unwrap().angle, 45.0);
+        // The crop tool gets it upright and inside.
+        t.set_upright(IMG);
+        assert_eq!(t.angle, 0.0);
+        assert!(bounds().contains_rect(t.sel.unwrap()));
+    }
+
+    #[test]
+    fn a_new_selection_is_upright() {
+        let mut t = turned(45.0);
+        t.start_drag(pos2(10.0, 10.0), 4.0);
+        assert_eq!(t.angle, 0.0);
     }
 }

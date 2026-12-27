@@ -64,6 +64,14 @@ def info_plist(version: str, name: str, bundle_id: str) -> dict:
                 "LSHandlerRank": "Alternate",
                 "LSItemContentTypes": ["public.movie", "public.audio"],
             },
+            # A folder can be opened with Rust-View ("Open With", the Dock icon); the
+            # Finder stays the default for folders.
+            {
+                "CFBundleTypeName": "Folder",
+                "CFBundleTypeRole": "Viewer",
+                "LSHandlerRank": "Alternate",
+                "LSItemContentTypes": ["public.folder"],
+            },
         ],
     }
 

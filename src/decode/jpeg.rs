@@ -29,12 +29,39 @@ pub fn choose_scale(width: usize, height: usize, target: Option<[usize; 2]>) -> 
     .unwrap_or(ScalingFactor::ONE)
 }
 
-pub fn decode(bytes: &[u8], target: Option<[usize; 2]>) -> Result<DecodedImage, DecodeError> {
+/// `base`, or if its result has more than `max_pixels` pixels, the largest multiple of 1/8
+/// below it that fits (1/8 if none does).
+pub fn factor_within(
+    width: usize,
+    height: usize,
+    base: ScalingFactor,
+    max_pixels: usize,
+) -> ScalingFactor {
+    let pixels = |f: ScalingFactor| f.scale(width).saturating_mul(f.scale(height));
+    if pixels(base) <= max_pixels {
+        return base;
+    }
+    (1..8)
+        .rev()
+        .map(|n| ScalingFactor::new(n, 8))
+        .find(|&f| pixels(f) <= max_pixels)
+        .unwrap_or(ScalingFactor::ONE_EIGHTH)
+}
+
+/// `max_pixels`: a limit on the decoded size, see `factor_within`.
+pub fn decode(
+    bytes: &[u8],
+    target: Option<[usize; 2]>,
+    max_pixels: Option<usize>,
+) -> Result<DecodedImage, DecodeError> {
     let corrupt = |e: turbojpeg::Error| DecodeError::Corrupt(e.to_string());
     let mut decompressor = Decompressor::new().map_err(corrupt)?;
     let header = decompressor.read_header(bytes).map_err(corrupt)?;
     let original_size = [header.width, header.height];
-    let factor = choose_scale(header.width, header.height, target);
+    let mut factor = choose_scale(header.width, header.height, target);
+    if let Some(max) = max_pixels {
+        factor = factor_within(header.width, header.height, factor, max);
+    }
     decompressor.set_scaling_factor(factor).map_err(corrupt)?;
     let scaled = header.scaled(factor);
     let (w, h) = (scaled.width, scaled.height);

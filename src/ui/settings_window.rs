@@ -7,7 +7,7 @@ use eframe::egui::{self, Color32, CornerRadius, RichText, Stroke, Vec2};
 use crate::default_viewer::DefaultApps;
 use crate::grid::store::CacheStatus;
 use crate::i18n::{self, t, t_args};
-use crate::settings::{Background, Settings};
+use crate::settings::{Background, PanelPosition, Settings};
 use crate::theme::Palette;
 
 /// Width of the cards' column, in points.
@@ -180,7 +180,7 @@ fn slider<N: egui::emath::Numeric>(
         if step > 0.0 {
             s = s.step_by(step);
         }
-        ui.add(s);
+        crate::theme::with_rails(ui, |ui| ui.add(s));
         let text = format!("{}{suffix}", value.to_f64().round() as i64);
         ui.allocate_ui_with_layout(
             Vec2::new(VALUE_WIDTH, 20.0),
@@ -283,6 +283,13 @@ fn style_label(style: &str, name: &str, palette: &Palette) -> egui::text::Layout
 /// Language and look.
 fn general(ui: &mut egui::Ui, palette: &Palette, s: &mut Settings) {
     group(ui, palette, "settings.general");
+    on_off_card(
+        ui,
+        palette,
+        &mut s.remember_recent,
+        &t("settings.remember_recent"),
+        &t("settings.remember_recent_hint"),
+    );
     card(ui, palette, |ui| {
         head(
             ui,
@@ -435,6 +442,25 @@ fn viewer(ui: &mut egui::Ui, palette: &Palette, s: &mut Settings) {
     });
 }
 
+/// Favourite and rejected marks.
+fn marks(ui: &mut egui::Ui, palette: &Palette, s: &mut Settings) {
+    group(ui, palette, "settings.marks");
+    on_off_card(
+        ui,
+        palette,
+        &mut s.mark_in_jpeg,
+        &t("settings.mark_in_jpeg"),
+        &t("settings.mark_in_jpeg_info"),
+    );
+    on_off_card(
+        ui,
+        palette,
+        &mut s.mark_advance,
+        &t("settings.mark_advance"),
+        &t("settings.mark_advance_info"),
+    );
+}
+
 /// The thumbnail cache on disk.
 fn thumbnails(ui: &mut egui::Ui, palette: &Palette, s: &mut Settings, thumbs: &CacheStatus) {
     group(ui, palette, "settings.thumbnails");
@@ -479,6 +505,24 @@ fn thumbnails(ui: &mut egui::Ui, palette: &Palette, s: &mut Settings, thumbs: &C
 /// The editor and saving.
 fn editing(ui: &mut egui::Ui, palette: &Palette, s: &mut Settings) {
     group(ui, palette, "settings.editing");
+    card(ui, palette, |ui| {
+        head(
+            ui,
+            palette,
+            &t("settings.panel_position"),
+            Some(&t("settings.panel_position_hint")),
+            |_| {},
+        );
+        wide_segmented(
+            ui,
+            palette,
+            &mut s.edit_panel_position,
+            &[
+                (PanelPosition::Left, t("settings.panel_left")),
+                (PanelPosition::Top, t("settings.panel_top")),
+            ],
+        );
+    });
     on_off_card(
         ui,
         palette,
@@ -593,6 +637,7 @@ pub fn show(
                     );
                     general(ui, palette, s);
                     viewer(ui, palette, s);
+                    marks(ui, palette, s);
                     thumbnails(ui, palette, s, thumbs);
                     editing(ui, palette, s);
                     if defaults.me.is_some() {

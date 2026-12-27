@@ -173,7 +173,6 @@ impl Theme {
             egui::Visuals::light()
         };
         let radius = CornerRadius::same(self.radius);
-        v.override_text_color = Some(p.text);
         v.panel_fill = p.panel;
         v.window_fill = p.panel;
         v.window_stroke = Stroke::new(1.0, p.border);
@@ -212,7 +211,7 @@ impl Theme {
         w.active.bg_fill = p.accent;
         w.active.weak_bg_fill = p.accent;
         w.active.bg_stroke = Stroke::new(1.0, p.accent);
-        w.active.fg_stroke = Stroke::new(1.0, p.accent_fg);
+        w.active.fg_stroke = Stroke::new(1.0, p.text);
         w.active.expansion = 0.0;
         for state in [
             &mut w.noninteractive,
@@ -249,6 +248,29 @@ impl Theme {
     }
 }
 
+/// The colour of slider rails and of the outline of colour swatches: visible on the panel.
+pub fn rail_color(v: &egui::Visuals) -> Color32 {
+    let w = &v.widgets;
+    if v.dark_mode {
+        w.inactive.bg_fill
+    } else {
+        mix(w.noninteractive.bg_stroke.color, v.text_color(), 0.15)
+    }
+}
+
+/// Adds sliders or colour buttons with a visible rail / outline (`rail_color`).
+pub fn with_rails<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let rail = rail_color(ui.visuals());
+    let before = ui.visuals().widgets.clone();
+    let w = &mut ui.visuals_mut().widgets;
+    for state in [&mut w.inactive, &mut w.hovered, &mut w.open] {
+        state.bg_fill = rail;
+    }
+    let out = add(ui);
+    ui.visuals_mut().widgets = before;
+    out
+}
+
 /// The two squares of the transparency checkerboard.
 pub const CHECKER: (Color32, Color32) = (Color32::from_gray(0x60), Color32::from_gray(0x48));
 
@@ -269,5 +291,33 @@ mod tests {
             theme_for("TV", "dark", true).palette.accent_fg,
             Color32::WHITE
         );
+    }
+
+    /// WCAG contrast ratio of two colours.
+    fn contrast(a: Color32, b: Color32) -> f32 {
+        let l = |c: Color32| {
+            let [r, g, b, _] = egui::Rgba::from(c).to_array();
+            0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05
+        };
+        (l(a) / l(b)).max(l(b) / l(a))
+    }
+
+    #[test]
+    fn rails_and_selected_labels_are_visible_in_every_light_theme() {
+        for style in ["VD", "PH", "YT", "TV"] {
+            let theme = theme_for(style, "light", false);
+            let ctx = egui::Context::default();
+            ctx.set_theme(egui::Theme::Light);
+            theme.apply(&ctx);
+            let style_now = ctx.global_style();
+            let v = &style_now.visuals;
+            let p = &theme.palette;
+            assert!(contrast(rail_color(v), p.panel) > 1.5, "{style}");
+            // A selected label takes the selection's colour, any other the text colour.
+            assert_eq!(v.override_text_color, None);
+            assert_eq!(v.selection.stroke.color, p.accent_fg);
+            assert_eq!(v.text_color(), p.text);
+            assert_eq!(v.strong_text_color(), p.text);
+        }
     }
 }

@@ -2,17 +2,20 @@
 //! and folder watching. The work itself is in `crate::files`; here it meets the app state.
 
 use crate::files::name_of;
+use crate::marks::{Stamp, stamp};
+use crate::viewer::frame_export::{self, SaveError, VisibleFrame};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use eframe::egui;
 
 use super::RustViewApp;
 use crate::cache::Entry;
 use crate::decode::Orientation;
-use crate::files::watch::FolderWatch;
+use crate::files::purge::Bin;
+use crate::files::watch::{Change, FolderWatch};
 use crate::files::{self, RenameError, Undo};
 use crate::folder::{Folder, Order};
 use crate::i18n::{t, t_args, t_count};
@@ -29,15 +32,10 @@ const UNDO_LIMIT: usize = 50;
 enum JobDone {
     Copied,
     CopyFailed,
-}
-
-/// Modification time and size: if either changes, the file was edited elsewhere.
-type Stamp = (Option<SystemTime>, u64);
-
-fn stamp(path: &Path) -> Option<Stamp> {
-    std::fs::metadata(path)
-        .ok()
-        .map(|m| (m.modified().ok(), m.len()))
+    /// An animation frame was written (its file name).
+    FrameSaved(String),
+    /// The message to show.
+    FrameFailed(String),
 }
 
 pub struct FileState {
@@ -51,15 +49,19 @@ pub struct FileState {
     pub(super) batch: Option<crate::ui::batch_dialog::BatchDialog>,
     pub(super) search: Option<crate::ui::search_dialog::SearchDialog>,
     pub(super) slideshow: Option<super::slideshow::Setup>,
+    /// The question of "move pictures marked for the Trash".
+    pub(super) purge: Option<super::purge::Purge>,
     pub(super) screenshot: Option<crate::ui::screenshot_dialog::ScreenshotDialog>,
     pub(super) print: Option<crate::ui::print_dialog::PrintDialog>,
     /// R / L / H / V turns, per file, on screen only (never written to the file), with
     /// the file's state when turned: if another program changes the file, the turn goes.
-    view_turns: HashMap<PathBuf, (Orientation, Option<Stamp>)>,
+    pub(super) view_turns: HashMap<PathBuf, (Orientation, Option<Stamp>)>,
     pub(super) watch: Option<FolderWatch>,
-    rescan_at: Option<Instant>,
+    pub(super) rescan_at: Option<Instant>,
     /// The wanted file as it was when shown.
-    stamp: Option<(PathBuf, Stamp)>,
+    pub(super) stamp: Option<(PathBuf, Stamp)>,
+    /// Where the trashed file of the viewer goes. Developer runs and tests use a folder.
+    pub(super) bin: Bin,
     jobs_tx: Sender<JobDone>,
     jobs_rx: Receiver<JobDone>,
 }
@@ -78,11 +80,16 @@ impl Default for FileState {
             search: None,
             slideshow: None,
             screenshot: None,
+            purge: None,
             print: None,
             view_turns: HashMap::new(),
             watch: None,
             rescan_at: None,
             stamp: None,
+            #[cfg(not(test))]
+            bin: Bin::System,
+            #[cfg(test)]
+            bin: Bin::Folder("/nonexistent-test-bin".into()),
             jobs_tx,
             jobs_rx,
         }
@@ -100,6 +107,14 @@ impl FileState {
             || self.slideshow.is_some()
             || self.screenshot.is_some()
             || self.print.is_some()
+            || self.purge.is_some()
+    }
+
+    /// Removes a message that offers "Undo" (another toast stays).
+    pub fn drop_undo_toast(&mut self) {
+        if self.toast.as_ref().is_some_and(Toast::has_undo) {
+            self.toast = None;
+        }
     }
 
     /// Esc: closes an open dialog. Returns true if there was one.
@@ -113,6 +128,7 @@ impl FileState {
         self.slideshow = None;
         self.screenshot = None;
         self.print = None;
+        self.purge = None;
         open
     }
 
@@ -122,7 +138,7 @@ impl FileState {
     }
 
     /// Drops the turn of `path` if the file content changed since it was turned.
-    fn forget_turn_if_changed(&mut self, path: &Path) {
+    pub(super) fn forget_turn_if_changed(&mut self, path: &Path) {
         if let Some((_, old)) = self.view_turns.get(path)
             && *old != stamp(path)
         {
@@ -212,7 +228,14 @@ impl RustViewApp {
                     Action::CopyImage if crate::media::is_playable(&path) => {
                         self.run_file_action(Action::CopyPath, ctx);
                     }
-                    Action::CopyImage => self.copy_image(path, ctx),
+                    // An animation: the frame on screen, not the file's first one.
+                    Action::CopyImage => match self.visible_frame() {
+                        Some(frame) => {
+                            ctx.copy_image(frame.upright());
+                            self.toast(Toast::info(t("files.image_copied")));
+                        }
+                        None => self.copy_image(path, ctx),
+                    },
                     Action::Turn(op) => self.turn(path, op),
                     _ => {}
                 }
@@ -231,16 +254,24 @@ impl RustViewApp {
         if self.search.is_some() {
             let order = self.order();
             if let Some(f) = self.folder.as_mut() {
-                f.resort(order);
+                let marks = &self.marks;
+                let keep = self.wanted.as_deref().filter(|_| self.grid.is_none());
+                f.resort(order, keep, &|p| marks.known(p));
             }
             self.index = self
                 .wanted
                 .as_deref()
                 .and_then(|w| self.folder.as_ref()?.index_of(w));
+            self.compare_folder_changed();
             return;
         }
-        if let Some(wanted) = &self.wanted {
-            self.folder_rx = Some(Folder::scan_in_background(wanted, self.order()));
+        // With the filter leaving nothing on screen, the folder is still listed.
+        let in_folder = self.wanted.as_ref().or(self.hidden.as_ref()).or_else(|| {
+            let filtered = self.filtered_away();
+            self.folder.as_ref()?.all().first().filter(|_| filtered)
+        });
+        if let Some(file) = in_folder {
+            self.folder_rx = Some(Folder::scan_in_background(file, self.order()));
         }
     }
 
@@ -248,11 +279,23 @@ impl RustViewApp {
     /// index follows the shown file, and if that one is gone the neighbour is shown (as in
     /// `file_left`).
     pub(super) fn files_removed(&mut self, gone: &HashSet<PathBuf>) {
+        // The standing picture of a comparison went away: the active one stays alone.
+        if self.companion().is_some_and(|c| gone.contains(c)) {
+            self.leave_compare();
+        }
         let old_index = self.index;
         let Some(folder) = self.folder.as_mut() else {
             return;
         };
+        let before = folder
+            .paths()
+            .iter()
+            .take(old_index.unwrap_or(0))
+            .filter(|p| gone.contains(*p))
+            .count();
         folder.remove_many(gone);
+        self.marks.forget(gone);
+        self.hidden.take_if(|h| gone.contains(h));
         let len = folder.len();
         let wanted_gone = self.wanted.as_ref().is_some_and(|w| gone.contains(w));
         if !wanted_gone {
@@ -260,13 +303,18 @@ impl RustViewApp {
                 .wanted
                 .as_deref()
                 .and_then(|w| self.folder.as_ref()?.index_of(w));
+            self.sync_filter();
             return;
         }
         if let Some(w) = self.wanted.clone() {
             self.cache.remove(&w);
         }
+        if self.compare.is_some() {
+            self.compare_replace_active(old_index.unwrap_or(0) - before);
+            return;
+        }
         let next = (len > 0)
-            .then(|| old_index.unwrap_or(0).min(len - 1))
+            .then(|| (old_index.unwrap_or(0) - before).min(len - 1))
             .and_then(|i| Some((i, self.folder.as_ref()?.get(i)?.clone())));
         match next {
             Some((i, path)) => {
@@ -276,8 +324,9 @@ impl RustViewApp {
             None => {
                 self.video.stop();
                 self.index = None;
-                self.wanted = None;
+                self.hidden = self.wanted.take();
                 self.drawn = None;
+                self.sync_filter();
             }
         }
     }
@@ -285,6 +334,19 @@ impl RustViewApp {
     /// The file `path` left the folder (trash, move): show the next one.
     fn file_left(&mut self, path: &Path) {
         self.cache.remove(path);
+        if self.wanted.as_deref() != Some(path) {
+            self.files_removed(&HashSet::from([path.to_path_buf()]));
+            return;
+        }
+        self.marks.forget([&path.to_path_buf()]);
+        if self.compare.is_some() {
+            let gap = self.view_position(path);
+            if let Some(folder) = self.folder.as_mut() {
+                folder.remove(path);
+            }
+            self.compare_replace_active(gap);
+            return;
+        }
         let next = self.folder.as_mut().and_then(|f| {
             let i = f.remove(path)?;
             let len = f.len();
@@ -298,8 +360,9 @@ impl RustViewApp {
             None => {
                 self.video.stop();
                 self.index = None;
-                self.wanted = None;
+                self.hidden = self.wanted.take();
                 self.drawn = None;
+                self.sync_filter();
             }
         }
     }
@@ -308,10 +371,14 @@ impl RustViewApp {
         if self.modal_busy() {
             return;
         }
-        if self.drawn_is_media() {
+        self.after_marks(false, move |app| app.trash_now(path));
+    }
+
+    fn trash_now(&mut self, path: PathBuf) {
+        if self.drawn.as_ref() == Some(&path) && self.drawn_is_media() {
             self.video.stop();
         }
-        match files::trash(&path, crate::platform::trash) {
+        match files::trash(&path, self.files.bin.clone().trash_fn()) {
             Ok(undo) => {
                 let can_undo = undo.is_some();
                 if let Some(undo) = undo {
@@ -319,6 +386,7 @@ impl RustViewApp {
                 }
                 let text = t_args("files.trashed", &[("name", &name_of(&path))]);
                 self.toast(Toast::info(text).with_undo(can_undo));
+                self.recent.removed(std::slice::from_ref(&path));
                 self.file_left(&path);
             }
             Err(e) => {
@@ -335,19 +403,31 @@ impl RustViewApp {
         if self.modal_busy() {
             return;
         }
+        // While marks are being written this waits, then takes the last step back.
+        self.after_marks(false, Self::undo_now);
+    }
+
+    fn undo_now(&mut self) {
         self.meta_panel.recheck();
         let Some(undo) = self.files.undo.last().map(|(_, u)| u.clone()) else {
             self.toast(Toast::info(t("files.nothing_to_undo")));
             return;
         };
+        if let Undo::Marks(restores) = undo {
+            self.files.undo.pop();
+            self.undo_marks(restores);
+            return;
+        }
         match undo.undo_counted() {
             Ok(reverted) => {
                 self.files.undo.pop();
+                self.recent_undone(&undo);
                 let (path, failed) = (reverted.path, reverted.failed);
                 log::info!("undo: {} ({failed} failed)", path.display());
                 for p in undo.paths() {
                     crate::grid::store::forget(&p);
                 }
+                self.marks.forget(&undo.paths());
                 if failed > 0 {
                     self.toast(Toast::error(t_count("files.undo_partial", failed, &[])));
                 } else {
@@ -359,8 +439,20 @@ impl RustViewApp {
                 } else if let (Some(_), Undo::Moved { from, to }) = (&self.search, &undo) {
                     let map = [(to.clone(), from.clone())];
                     self.renamed_many(&map);
+                } else if self.compare.is_some() {
+                    self.compare_after_undo(&undo, path);
                 } else if self.grid.is_some() || self.search.is_some() {
                     self.refresh_after_undo(&undo.paths());
+                } else if self.filter() != crate::folder::Filter::All
+                    && self
+                        .folder
+                        .as_ref()
+                        .is_some_and(|f| f.all().first().and_then(|p| p.parent()) == path.parent())
+                {
+                    // The file came back into the filtered folder: the filter stays.
+                    self.hidden = None;
+                    self.show(path);
+                    self.rescan();
                 } else {
                     self.open(path);
                 }
@@ -377,14 +469,21 @@ impl RustViewApp {
         }
     }
 
-    fn finish_rename(&mut self, name: String) {
-        if self.grid_op.is_some() || self.edit.save_running() {
+    pub(super) fn finish_rename(&mut self, name: String) {
+        if self.grid_op.is_some() || self.edit.save_running() || self.marks.holding() {
             return;
         }
-        let Some(dialog) = self.files.rename.as_mut() else {
+        let Some(path) = self.files.rename.as_ref().map(|d| d.path.clone()) else {
             return;
         };
-        let path = dialog.path.clone();
+        self.after_marks(false, move |app| app.rename_now(path, name));
+    }
+
+    fn rename_now(&mut self, path: PathBuf, name: String) {
+        // The window may have been closed while this waited.
+        let Some(dialog) = self.files.rename.as_mut().filter(|d| d.path == path) else {
+            return;
+        };
         match files::rename(&path, &name) {
             Ok(undo) => {
                 self.files.rename = None;
@@ -404,6 +503,10 @@ impl RustViewApp {
     /// screen, the cache, the view turns, the folder list and the grid selection go along.
     pub(super) fn renamed_many(&mut self, pairs: &[(PathBuf, PathBuf)]) {
         let map: HashMap<PathBuf, PathBuf> = pairs.iter().cloned().collect();
+        self.marks.renamed(pairs);
+        self.recent.renamed(pairs);
+        self.loader
+            .names_changed(pairs.iter().flat_map(|(old, new)| [old, new]));
         let keep = self.keep_list();
         let entries: Vec<_> = pairs
             .iter()
@@ -424,6 +527,7 @@ impl RustViewApp {
         };
         follow(&mut self.wanted);
         follow(&mut self.drawn);
+        self.compare_renamed(&map);
         if let Some(wanted) = self.wanted.clone() {
             self.files.remember(&wanted);
         }
@@ -446,6 +550,9 @@ impl RustViewApp {
 
     /// `old` is now called `new`: the image on screen and its cache entry go along.
     fn renamed(&mut self, old: &Path, new: PathBuf) {
+        self.marks.renamed(&[(old.to_path_buf(), new.clone())]);
+        self.recent.renamed(&[(old.to_path_buf(), new.clone())]);
+        self.loader.names_changed(&[old.to_path_buf(), new.clone()]);
         let keep = self.keep_list();
         if let Some(entry) = self.cache.remove(old) {
             self.cache.insert(new.clone(), entry, &keep);
@@ -461,8 +568,9 @@ impl RustViewApp {
             self.files.remember(&new);
         }
         if self.drawn.as_deref() == Some(old) {
-            self.drawn = Some(new);
+            self.drawn = Some(new.clone());
         }
+        self.compare_renamed(&HashMap::from([(old.to_path_buf(), new)]));
     }
 
     /// Asks for a folder with the system dialog (blocks until closed).
@@ -496,13 +604,20 @@ impl RustViewApp {
             self.toast(Toast::info(t("files.same_folder")));
             return;
         }
+        self.after_marks(false, move |app| app.copy_or_move_now(path, dir, moving));
+    }
+
+    pub(super) fn copy_or_move_now(&mut self, path: PathBuf, dir: PathBuf, moving: bool) {
         let folder_name = name_of(&dir);
         if moving {
-            if self.drawn_is_media() {
+            if self.drawn.as_ref() == Some(&path) && self.drawn_is_media() {
                 self.video.stop();
             }
             match files::move_to(&path, &dir) {
                 Ok(undo) => {
+                    if let Undo::Moved { from, to } = &undo {
+                        self.recent.renamed(&[(from.clone(), to.clone())]);
+                    }
                     self.push_undo(undo);
                     let text = t_args("files.moved", &[("folder", &folder_name)]);
                     self.toast(Toast::info(text).with_undo(true));
@@ -554,6 +669,73 @@ impl RustViewApp {
         });
     }
 
+    /// The animation frame on screen in the viewer; None for anything else (a still image,
+    /// the grid, frames not decoded yet).
+    pub(super) fn visible_frame(&self) -> Option<VisibleFrame> {
+        if self.grid.is_some() || self.drawn != self.wanted {
+            return None;
+        }
+        match self.cache.peek(self.drawn.as_ref()?)? {
+            Entry::Image(img) => img.visible_frame(),
+            Entry::Failed(_) => None,
+        }
+    }
+
+    /// Menu "Save frame as image…": asks for a name, writes the frame that was visible when
+    /// the item was chosen.
+    pub(super) fn save_frame_action(&mut self) {
+        if self.editing() || self.modal_busy() {
+            return;
+        }
+        let (Some(source), Some(frame)) = (self.wanted.clone(), self.visible_frame()) else {
+            return;
+        };
+        let stem = source
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "image".into());
+        let mut dialog = rfd::FileDialog::new()
+            .set_title(t("files.save_frame_title"))
+            .set_file_name(frame_export::file_name(&stem, frame.index, frame.count))
+            .add_filter("PNG", &["png"]);
+        if let Some(dir) = source.parent() {
+            dialog = dialog.set_directory(dir);
+        }
+        if let Some(chosen) = dialog.save_file() {
+            self.save_frame(frame, source, chosen);
+        }
+    }
+
+    /// Writes `frame` in the background to `chosen` (made a ".png" name).
+    pub(super) fn save_frame(&mut self, frame: VisibleFrame, source: PathBuf, chosen: PathBuf) {
+        self.after_marks(false, move |app| app.write_frame(frame, source, chosen));
+    }
+
+    fn write_frame(&self, frame: VisibleFrame, source: PathBuf, chosen: PathBuf) {
+        let tx = self.files.jobs_tx.clone();
+        std::thread::spawn(move || {
+            let (target, mode) = frame_export::png_target(chosen);
+            let done = match frame_export::save_png(&frame, &source, &target, mode) {
+                Ok(()) => {
+                    log::info!("frame {} saved as {}", frame.index + 1, target.display());
+                    JobDone::FrameSaved(crate::files::name_of(&target))
+                }
+                Err(e) => {
+                    log::warn!("frame not saved as {}: {e:?}", target.display());
+                    JobDone::FrameFailed(match e {
+                        SaveError::Source => t("files.frame_over_source"),
+                        SaveError::Io(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                            t("files.name_exists")
+                        }
+                        SaveError::Io(e) => t_args("files.failed", &[("error", &e.to_string())]),
+                    })
+                }
+            };
+            let _ = tx.send(done);
+            crate::wake::wake();
+        });
+    }
+
     /// R / L / H / V: turns the image on screen only, instantly. The file is not changed;
     /// the turn is remembered for this file while the app runs.
     fn turn(&mut self, path: PathBuf, op: Orientation) {
@@ -574,6 +756,7 @@ impl RustViewApp {
         }
         if self.drawn.as_deref() == Some(path.as_path()) {
             self.view.reset();
+            self.keep_zoom.view_was_reset();
         }
     }
 
@@ -582,6 +765,10 @@ impl RustViewApp {
             match done {
                 JobDone::Copied => self.toast(Toast::info(t("files.image_copied"))),
                 JobDone::CopyFailed => self.toast(Toast::error(t("files.copy_failed"))),
+                JobDone::FrameSaved(name) => {
+                    self.toast(Toast::info(t_args("edit.saved", &[("name", &name)])));
+                }
+                JobDone::FrameFailed(message) => self.toast(Toast::error(message)),
             }
         }
     }
@@ -603,14 +790,26 @@ impl RustViewApp {
     /// Changes in the folder: list it again shortly; reload the shown file if it changed.
     fn poll_watch(&mut self, ctx: &egui::Context) {
         if let Some(watch) = &self.files.watch {
-            let changed = watch.changes();
+            let mut changed = Vec::new();
+            for change in watch.changes() {
+                match change {
+                    Change::Mark(picture) => self.marks.sidecar_changed(&picture),
+                    Change::File(path) if self.marks.file_changed(&path) => {}
+                    Change::File(path) => changed.push(path),
+                }
+            }
             if !changed.is_empty() {
                 // Cached neighbours that changed are decoded again when needed.
                 for path in &changed {
                     if let Some(grid) = self.grid.as_mut() {
                         grid.invalidate(path);
                     }
-                    if Some(path) != self.wanted.as_ref() && Some(path) != self.drawn.as_ref() {
+                    // The standing picture of a comparison keeps its entry: it is
+                    // decoded again below if its content changed.
+                    if Some(path) != self.wanted.as_ref()
+                        && Some(path) != self.drawn.as_ref()
+                        && Some(path) != self.companion()
+                    {
                         self.cache.remove(path);
                         self.files.forget_turn_if_changed(path);
                     }
@@ -628,6 +827,12 @@ impl RustViewApp {
         }
         self.files.rescan_at = None;
         self.rescan();
+        self.reload_companion_if_changed();
+        if let Some((path, _)) = self.files.stamp.clone()
+            && self.is_own_stamp(&path)
+        {
+            return;
+        }
         if let Some((path, old)) = self.files.stamp.clone()
             && self.wanted.as_ref() == Some(&path)
             && !crate::media::is_playable(&path)
@@ -643,6 +848,7 @@ impl RustViewApp {
 
     /// Toast, dialogs and background results; called once per frame.
     pub(super) fn files_ui(&mut self, ctx: &egui::Context) {
+        self.poll_marks(ctx);
         self.poll_jobs();
         self.poll_grid_op(ctx);
         self.poll_watch(ctx);
@@ -693,6 +899,7 @@ impl RustViewApp {
                 }
             }
         }
+        self.purge_ui(ctx);
         self.search_dialog_ui(ctx);
         self.slideshow_dialog_ui(ctx);
         self.screenshot_dialog_ui(ctx);

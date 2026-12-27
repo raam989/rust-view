@@ -12,6 +12,7 @@ use eframe::egui::{
 use resvg::tiny_skia::{self, Pixmap, Transform};
 
 use super::Editor;
+use super::icons::Icon;
 use super::ops::Op;
 use super::overlay::Mapping;
 use super::paint::{PaintOp, Point, ShapeKind, Style};
@@ -49,19 +50,19 @@ impl PaintTool {
         PaintTool::Erase,
     ];
 
-    pub fn icon(self) -> &'static str {
+    pub fn icon(self) -> Icon {
         match self {
-            PaintTool::Brush => "✏",
-            PaintTool::Line => "╱",
-            PaintTool::Arrow => "↗",
-            PaintTool::Rect => "▭",
-            PaintTool::Ellipse => "◯",
-            PaintTool::Text => "T",
-            PaintTool::Pixelate => "▦",
-            PaintTool::Blur => "◌",
-            PaintTool::Clone => "⎘",
-            PaintTool::Heal => "✚",
-            PaintTool::Erase => "⌫",
+            PaintTool::Brush => Icon::Brush,
+            PaintTool::Line => Icon::Line,
+            PaintTool::Arrow => Icon::Arrow,
+            PaintTool::Rect => Icon::Rect,
+            PaintTool::Ellipse => Icon::Ellipse,
+            PaintTool::Text => Icon::Text,
+            PaintTool::Pixelate => Icon::Pixelate,
+            PaintTool::Blur => Icon::Blur,
+            PaintTool::Clone => Icon::Clone,
+            PaintTool::Heal => Icon::Heal,
+            PaintTool::Erase => Icon::Erase,
         }
     }
 

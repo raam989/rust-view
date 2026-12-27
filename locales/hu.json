@@ -15,15 +15,21 @@
     "continue_hint": "A nyilakkal léphetsz a következő képre."
   },
   "viewer": {
+    "animation_first_frames": "Túl nagy animáció, csak az első {count} kocka látszik",
+    "animation_still": "Túl nagy animáció, csak állóképként látszik",
     "edit_button": "Szerkesztés",
     "edit_button_tip": "A szerkesztő eszközök megnyitása (E)",
-    "drop_hint": "Húzz ide egy képet",
+    "drop_hint": "Húzz ide egy képet vagy mappát",
     "position": "{index} / {count}",
     "zoom": "{percent}%",
-    "frame": "{frame}. kocka / {count}",
-    "frame_paused": "{frame}. kocka / {count} (szünet)"
+    "keep_zoom": "Nagyítás marad",
+    "keep_zoom_tip": "Lapozáskor marad a nagyítás. Kattints a kikapcsoláshoz (Z)",
+    "keep_zoom_menu": "Nagyítás megtartása lapozáskor"
   },
   "video": {
+    "mute": "Némítás",
+    "volume": "Hangerő",
+    "seek": "Pozíció",
     "loading": "A videólejátszó indul…",
     "audio": "Hangfájl",
     "no_mpv": "A videókat az mpv játssza le, ez nincs telepítve.",
@@ -33,6 +39,18 @@
     "open_default": "Megnyitás az alapértelmezett lejátszóval",
     "failed": "Ezt a fájlt nem lehet lejátszani."
   },
+  "playback": {
+    "play": "Lejátszás (P)",
+    "pause": "Szünet (P)",
+    "prev_frame": "Előző kocka (,)",
+    "next_frame": "Következő kocka (.)",
+    "speed": "Lejátszási sebesség (↑ ↓)",
+    "loop": "Ismétlés",
+    "loop_on": "Ismétlés: be",
+    "loop_off": "Ismétlés: ki",
+    "speed_video": "Lejátszási sebesség",
+    "slider": "Kocka"
+  },
   "unit": {
     "kb": "{value} KB",
     "mb": "{value} MB"
@@ -41,6 +59,9 @@
     "decimal_separator": ","
   },
   "files": {
+    "save_frame": "Kocka mentése képként…",
+    "save_frame_title": "Kocka mentése képként",
+    "frame_over_source": "Magát az animációt nem lehet felülírni.",
     "reveal_mac": "Megjelenítés a Finderben",
     "reveal_windows": "Megjelenítés az Intézőben",
     "reveal_linux": "Tartalmazó mappa megnyitása",
@@ -92,6 +113,8 @@
     "reencode_hint": "Minden pixel megmarad, kb. az eredeti minőségben."
   },
   "settings": {
+    "remember_recent": "Legutóbbi fájlok megjegyzése",
+    "remember_recent_hint": "A legutóbb megnyitott fájlok és mappák listába kerülnek. Kikapcsoláskor a lista törlődik.",
     "keep_date": "Forgatáskor a fájl dátuma megmarad",
     "title": "Beállítások",
     "language": "Nyelv",
@@ -129,7 +152,11 @@
     "edit_reopen": "Szerkesztő újraindítás után",
     "edit_reopen_hint": "Ha nyitott szerkesztővel lépsz ki, a következő indításkor is nyitva lesz. Lapozáskor mindig úgy marad, ahogy volt.",
     "edit_button": "Szerkesztés gomb az alsó sávban",
-    "edit_button_hint": "Az alsó sáv ezzel mindig látszik, a jobb szélén a Szerkesztés gombbal. Ha már tudod, hogy az E nyitja a szerkesztőt, kikapcsolhatod: a sáv ilyenkor egy kis idő után elhalványul.",
+    "edit_button_hint": "Az alsó sáv jobb szélén megjelenik a Szerkesztés gomb, ha megmozdítod az egeret. Ha már tudod, hogy az E nyitja a szerkesztőt, kikapcsolhatod.",
+    "panel_position": "A szerkesztő eszköztára",
+    "panel_position_hint": "Bal oldalt egy oszlopban, vagy felül két sorban, így a kép a teljes szélességet megkapja. A panelen lévő gomb is váltja.",
+    "panel_left": "Bal oldalt",
+    "panel_top": "Felül",
     "defaults": "Fájltársítás",
     "default_all": "A Rust-View az alapértelmezett képnézegető.",
     "default_some": "A Rust-View {n} képtípust nyit meg alapból, összesen {total} van.",
@@ -157,7 +184,12 @@
     "edit_memory_info": "Ennyi memóriában tárolja a szerkesztő a visszavonható lépéseket. Ha betelik, a legrégebbi lépések törlődnek.",
     "default_title": "Alapértelmezett képnézegető",
     "default_info": "A bejelölt fájltípusok a Finderben dupla kattintásra a Rust-View-ban nyílnak meg.",
-    "default_note": "A macOS minden típusnál külön megerősítést kér."
+    "default_note": "A macOS minden típusnál külön megerősítést kér.",
+    "marks": "Jelölések",
+    "mark_in_jpeg": "Jelölés tárolása a JPEG fájlban",
+    "mark_in_jpeg_info": "A kedvenc és a törlésre jelölt állapot magába a JPEG fájlba kerül. Kikapcsolva, és más formátumoknál, egy kis .xmp fájl készül a kép mellé.",
+    "mark_advance": "Jelölés után a következő képre lépés",
+    "mark_advance_info": "A nézegetőben, ha a K vagy az X jelölést tesz a képre. Levételkor nem lép."
   },
   "edit": {
     "op_flip": "tükrözés",
@@ -202,7 +234,7 @@
     "hint_line": "Shift: vízszintes, függőleges vagy 45°",
     "hint_shape": "Shift: négyzet, kör",
     "hint_text": "Kattints a képre, ahová a szöveg kerül",
-    "hint_region": "Jelölj ki egy területet, aztán Alkalmaz (↩)",
+    "hint_region": "Jelöld ki, a kerek fogantyúval forgasd, majd ↩",
     "hint_clone": "⌥ + kattintás: honnan másoljon, aztán fess",
     "hint_clone_ready": "Fess: a forrás együtt mozog (⌥ + kattintás: új forrás)",
     "hint_heal": "Fesd be a foltot: a környező pixelekből töltődik ki",
@@ -221,6 +253,9 @@
     "flip_h": "Tükrözés vízszintesen",
     "flip_v": "Tükrözés függőlegesen",
     "crop": "Vágás",
+    "more": "Több…",
+    "more_commands": "További parancsok",
+    "more_title": "További beállítások",
     "crop_hint": "Húzz keretet a képre, aztán vágás (Enter)",
     "lossless_crop": "Veszteségmentes JPEG vágás",
     "lossless_crop_hint": "A keret bal felső sarka a JPEG blokkrácsára ugrik (8 vagy 16 px), így a vágás minőségromlás nélkül menthető.",
@@ -276,6 +311,8 @@
     "sec_options": "Beállítások",
     "panel_collapse": "Eszköztár összecsukása",
     "panel_expand": "Eszköztár kinyitása",
+    "panel_to_top": "Eszköztár áthelyezése felülre",
+    "panel_to_left": "Eszköztár áthelyezése balra",
     "region_shape": "A kijelölés alakja",
     "shape_rect": "Téglalap",
     "shape_ellipse": "Ellipszis (Shift: kör)",
@@ -316,6 +353,8 @@
     "open_failed": "A képet nem sikerült megnyitni szerkesztésre.",
     "first_frame_only": "A képnek több kockája vagy oldala van: csak az első szerkeszthető.",
     "busy_try_again": "A szerkesztő dolgozik, próbáld újra egy pillanat múlva.",
+    "clipboard_name": "Vágólap {date}",
+    "save_first": "Előbb mentsd el a képet.",
     "step_failed": "Egy lépés váratlanul hibázott, a kép marad, ahogy volt.",
     "multi_frame_save_as": "A fájlnak több oldala vagy kockája van: a felülírás csak az elsőt tartaná meg. Inkább új fájlba mentünk.",
     "open": "Szerkesztés",
@@ -412,7 +451,8 @@
     "i_caption": "Leírás",
     "i_keywords": "Kulcsszavak",
     "i_byline": "Szerző",
-    "i_copyright": "Copyright"
+    "i_copyright": "Copyright",
+    "mark": "Jelölés"
   },
   "exifdate": {
     "menu": "EXIF dátum módosítása…",
@@ -604,6 +644,26 @@
     "hint": "Szóköz: szünet · ←→: léptetés · Esc: kilépés",
     "paused": "Szünet"
   },
+  "open_folder": {
+    "menu": "Mappa megnyitása…",
+    "title": "Mappa megnyitása",
+    "listing": "Mappa beolvasása… (Esc: mégse)",
+    "empty": "Nincs mit mutatni ebben a mappában: {name}",
+    "gone": "Nem található: {name}",
+    "denied": "Nincs jogosultság a megnyitáshoz: {name}",
+    "package": "Ez nem képmappa: {name}"
+  },
+  "places": {
+    "file_menu": "Fájl",
+    "recent": "Legutóbbiak",
+    "favourites": "Kedvenc mappák",
+    "favourite_here": "Ez a mappa a kedvencek közé",
+    "recent_folders": "Legutóbbi mappák",
+    "recent_files": "Legutóbbi fájlok",
+    "clear": "Lista törlése",
+    "unavailable": "nem elérhető",
+    "remove": "Levétel a kedvenc mappák közül"
+  },
   "open_file": {
     "menu": "Megnyitás…",
     "title": "Megnyitás",
@@ -692,7 +752,27 @@
     "videos": "Videók",
     "audio": "Hang"
   },
+  "compare": {
+    "menu": "Összehasonlítás a következő képpel",
+    "leave_menu": "Összehasonlítás bezárása",
+    "nothing": "Nincs mivel összehasonlítani",
+    "menu_grid": "Összehasonlítás",
+    "select_two": "Két képet jelölj ki",
+    "failed": "A másik kép nem tölthető be",
+    "reduced": "kicsinyítve",
+    "linked_tip": "A két oldal együtt mozog. Kattints a külön mozgatáshoz",
+    "unlinked_tip": "A két oldal külön mozog. Kattints az összekapcsoláshoz"
+  },
+  "window": {
+    "menu": "Ablak",
+    "always_on_top": "Mindig felül"
+  },
+  "clipboard": {
+    "menu": "Kép megnyitása vágólapról",
+    "no_picture": "Nincs kép a vágólapon"
+  },
   "help": {
+    "places": "Legutóbbiak és kedvenc mappák (helyi menü, kezdőképernyő; Macen a Fájl menü)",
     "title": "Súgó",
     "search_hint": "Keresés a funkciók és billentyűk között…",
     "nothing": "Nincs találat.",
@@ -714,18 +794,25 @@
     "first_last": "Első / utolsó kép",
     "zoom": "Nagyítás és kicsinyítés (a görgő a beállításokban lapozásra is állítható)",
     "fit": "Illesztés az ablakhoz ↔ eredeti méret (1:1)",
+    "keep_zoom": "Nagyítás megtartása lapozáskor",
+    "compare": "Két kép összehasonlítása egymás mellett",
+    "compare_switch": "Összehasonlításnál: az aktív oldal váltása",
+    "compare_link": "Összehasonlításnál: a láncszem gomb összekapcsolja vagy szétválasztja a két oldalt",
     "pan": "Nagyított kép mozgatása (jobb vagy középső gombbal húzva is)",
     "fullscreen": "Teljes képernyő",
     "esc": "A legfelső ablak bezárása, kilépés a teljes képernyőből, végül az appból",
     "info": "Info panel (EXIF és fájladatok)",
     "grid": "Bélyegkép rács ↔ nézegető",
     "open": "Fájl megnyitása",
+    "paste": "A vágólapon lévő kép vagy fájl megnyitása (nézegetőben, rácsban és szerkesztőben)",
     "search": "Fájlkeresés (név, típus, dátum, méret, almappák)",
     "menu": "Helyi menü (fájlműveletek, rendezés, szűrés)",
+    "always_on_top": "Mindig felül (Macen az Ablak menüben is)",
     "settings": "Beállítások",
     "help": "Ez a súgó",
     "pause": "Animáció vagy videó: szünet / lejátszás (videónál a Szóköz is)",
     "frame": "Előző / következő kocka",
+    "anim_speed": "Animáció: gyorsabb / lassabb",
     "seek": "Videó: ugrás −5 / +5 / −30 / +30 másodpercet",
     "volume": "Videó: hangerő, némítás",
     "rotate": "Forgatás jobbra / balra, tükrözés vízszintesen / függőlegesen (csak a nézetben; mentés: ⌘S)",
@@ -735,7 +822,7 @@
     "move_copy": "Áthelyezés / másolás mappába",
     "copy": "Kép / útvonal a vágólapra",
     "reveal": "Megjelenítés a Finderben",
-    "undo_file": "Az utolsó fájlművelet visszavonása",
+    "undo_file": "Az utolsó fájlművelet vagy jelölés visszavonása",
     "batch": "Kötegelt konvertálás és átnevezés",
     "print": "Nyomtatás",
     "g_move": "Fókusz mozgatása",
@@ -743,10 +830,12 @@
     "g_select": "Kijelölés: ki-be, tartomány, mind (húzással keretes kijelölés)",
     "g_size": "Bélyegképek mérete",
     "g_ops": "Kuka, áthelyezés, másolás, forgatás a kijelölt képekre",
+    "g_compare": "Két kijelölt (vagy a fókuszban lévő és a következő) kép egymás mellett",
     "edit": "Szerkesztő megnyitása / bezárása",
     "e_undo": "Visszavonás / újra",
     "e_enter": "Vágás, kiegyenesítés, hatás alkalmazása",
-    "e_esc": "Kijelölés törlése → eszköz bezárása → szerkesztő bezárása",
+    "e_panel": "A panel lehet bal oldalt vagy felül (a panel váltógombja vagy a Beállítások). Felül, ami nem fér ki, a „Több…” (az eszköz beállításai) és a „⋯” (parancsok) alatt van.",
+    "e_esc": "A „Több…” ablak bezárása → kijelölés törlése → eszköz bezárása → szerkesztő bezárása",
     "e_grid": "Segédrács ki/be (3, 4, 6 vagy 8 részre)",
     "e_gray": "Szürkeárnyalat",
     "e_auto": "Automatikus szintek",
@@ -759,6 +848,47 @@
     "viewer_only": "Csak bezárt szerkesztővel működik",
     "slideshow": "Diavetítés (beállításokkal / azonnal)",
     "s_keys": "Diavetítés közben: szünet, lépés, leállítás",
-    "screenshot": "Képernyőkép"
+    "screenshot": "Képernyőkép",
+    "mark": "Kedvenc / törlésre jelölt (még egyszer: leveszi). Rácsban: a kijelölt fájlokra.",
+    "filter": "Mutasd: csak a kedvencek, a törlésre jelöltek vagy a jelöletlenek; a lapozás a szűrőt követi."
+  },
+  "marks": {
+    "failed_one": "A jelölést nem sikerült menteni: {error}",
+    "failed_other": "{count} jelölést nem sikerült menteni. Az első hiba: {error}",
+    "wait": "Jelölések mentése…",
+    "busy": "Egy másik művelet fut, most nem lehet jelölni.",
+    "menu_favourite": "Kedvenc",
+    "menu_rejected": "Törlésre jelölt",
+    "favourite": "Kedvenc",
+    "rejected": "Törlésre jelölt",
+    "set_favourite_one": "{count} fájl megjelölve kedvencként",
+    "set_favourite_other": "{count} fájl megjelölve kedvencként",
+    "set_rejected_one": "{count} fájl törlésre jelölve",
+    "set_rejected_other": "{count} fájl törlésre jelölve",
+    "cleared_one": "Jelölés levéve {count} fájlról",
+    "cleared_other": "Jelölés levéve {count} fájlról",
+    "trash_rejected": "Törlésre jelöltek a Kukába…",
+    "purge_title_one": "A Kukába kerüljön a törlésre jelölt {count} fájl?",
+    "purge_title_other": "A Kukába kerüljön a törlésre jelölt {count} fájl?",
+    "purge_text": "Az .xmp fájljaik is velük mennek.",
+    "purge_undo": "Ez visszavonható.",
+    "purge_no_undo": "Az appból nem vonható vissza; a fájlok a rendszer Kukájából állíthatók vissza.",
+    "purge_reading": "Jelölések beolvasása…",
+    "purge_none": "Nincs törlésre jelölt kép.",
+    "purge_changed": "A mappa megváltozott, semmi sem került a Kukába.",
+    "part_skipped_one": "{count} kihagyva (már nincs megjelölve vagy megváltozott)",
+    "part_skipped_other": "{count} kihagyva (már nincs megjelölve vagy megváltozott)",
+    "part_failed_one": "{count} nem sikerült: {error}",
+    "part_failed_other": "{count} nem sikerült, az első hiba: {error}"
+  },
+  "filter": {
+    "all": "Nincs szűrés",
+    "favourites": "Csak kedvencek",
+    "rejected": "Csak törlésre jelöltek",
+    "unmarked": "Csak jelöletlenek",
+    "none": "Nincs ilyen kép ebben a mappában",
+    "off": "Szűrő kikapcsolása",
+    "off_tip": "Szűrő kikapcsolása",
+    "reading": "Jelölések beolvasása…"
   }
 }

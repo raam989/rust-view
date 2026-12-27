@@ -113,6 +113,11 @@ pub fn system_language() -> Option<String> {
     Some(first?.to_string())
 }
 
+/// `NSEvent.keyRepeatDelay`: seconds until a held key starts repeating.
+pub fn key_repeat_delay() -> f64 {
+    unsafe { objc2::msg_send![objc2::class!(NSEvent), keyRepeatDelay] }
+}
+
 /// `--background`: the app starts without taking the focus from the frontmost app
 /// (for automated checks while the user works elsewhere).
 pub fn start_in_background(builder: &mut winit::event_loop::EventLoopBuilder<eframe::UserEvent>) {

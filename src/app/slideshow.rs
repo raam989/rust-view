@@ -200,6 +200,8 @@ impl RustViewApp {
             options.interval,
             if random { "random" } else { "sorted" }
         );
+        // A folder still being listed would open its grid under the slideshow.
+        self.opening = None;
         self.slideshow = Some(Running {
             items,
             playlist,
@@ -215,6 +217,10 @@ impl RustViewApp {
             demo: None,
         });
         self.input.slideshow = true;
+        self.reset_playback(ctx.input(|i| i.time));
+        if let Some(player) = self.video.player() {
+            player.set_speed(1.0);
+        }
         if self.grid.take().is_some()
             && let Some(pool) = &self.thumbs
         {
@@ -233,7 +239,9 @@ impl RustViewApp {
         s.awaiting = Some(path.clone());
         s.requested = Instant::now();
         self.direction = 1;
-        self.index = Some(folder_index);
+        // A filtered view can have grown or shrunk since the playlist was made.
+        let now_at = self.folder.as_ref().and_then(|f| f.index_of(&path));
+        self.index = Some(now_at.unwrap_or(folder_index));
         if self.wanted.as_ref() == Some(&path) && self.cache.contains(&path) {
             self.prefetch_neighbours();
         } else {
@@ -269,6 +277,7 @@ impl RustViewApp {
         if s.entered_fullscreen {
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
         }
+        self.sync_filter();
         self.prefetch_neighbours();
     }
 
@@ -284,9 +293,10 @@ impl RustViewApp {
             .enumerate()
             .map(|(i, p)| (p.as_path(), i))
             .collect();
-        if s.items.iter().all(|(p, _)| at.contains_key(p.as_path())) {
+        let listed: HashSet<&PathBuf> = folder.all().iter().collect();
+        if s.items.iter().all(|(p, _)| listed.contains(p)) {
             for (p, i) in &mut s.items {
-                *i = at[p.as_path()];
+                *i = at.get(p.as_path()).copied().unwrap_or(0);
             }
         } else {
             s.stop_requested = true;

@@ -1,11 +1,14 @@
 //! The thumbnail grid in the app: opening and closing (T), the grid frame, developer actions.
 
+use std::cell::Cell;
 use std::path::PathBuf;
 
 use eframe::egui;
 
 use super::RustViewApp;
+use super::recent::lists_of;
 use crate::grid::{Exit, GridState, Pool};
+use crate::ui::places_menu::PlacesSource;
 
 impl RustViewApp {
     /// The thumbnail pool exists (false: no cache folder, no grid).
@@ -26,7 +29,7 @@ impl RustViewApp {
             self.close_grid(None);
             return;
         }
-        if self.wanted.is_none() || self.editing() {
+        if (self.wanted.is_none() && !self.filtered_away()) || self.editing() {
             return;
         }
         if !self.ensure_thumbs() {
@@ -37,7 +40,11 @@ impl RustViewApp {
             self.video.stop();
         }
         log::info!("grid: opening");
-        self.grid = Some(GridState::new(self.wanted.clone(), self.settings.grid_tile));
+        self.release_kept(self.wanted.clone());
+        self.grid_seek = None;
+        self.grid_came_from = self.drawn.clone();
+        let focus = self.wanted.clone().or_else(|| self.hidden.clone());
+        self.grid = Some(GridState::new(focus, self.settings.grid_tile));
     }
 
     /// Back to the viewer, on `open` or else on the focused file.
@@ -49,7 +56,15 @@ impl RustViewApp {
             pool.set_wanted(Vec::new());
         }
         let target = open.or_else(|| grid.focused_path(self.folder.as_ref()));
-        let Some(path) = target else { return };
+        self.grid_seek = None;
+        self.release_kept(target.clone());
+        let came_from = self.grid_came_from.take();
+        let Some(path) = target else {
+            self.sync_filter();
+            return;
+        };
+        self.keep_zoom_after_grid(came_from, &path);
+        self.hidden = None;
         if let Some(i) = self.folder.as_ref().and_then(|f| f.index_of(&path)) {
             self.index = Some(i);
         }
@@ -58,6 +73,15 @@ impl RustViewApp {
             && self.cache.contains(&path);
         if !still_shown {
             self.show(path);
+        }
+    }
+
+    /// The grid is opened or closed: what was marked anew under a filter leaves the view,
+    /// except `keep`.
+    pub(super) fn release_kept(&mut self, keep: Option<PathBuf>) {
+        if let Some(folder) = self.folder.as_mut() {
+            let marks = &self.marks;
+            folder.release(keep.as_deref(), &|p| marks.known(p));
         }
     }
 
@@ -71,8 +95,27 @@ impl RustViewApp {
             && !ctx.egui_wants_keyboard_input()
             && self.bench.is_none();
         let palette = self.theme.palette;
+        let always_on_top = self.always_on_top;
+        let can_trash_rejected = self.can_trash_rejected();
+        let current = self.current_folder();
+        let seen = Cell::new(false);
+        #[cfg(feature = "dev-tools")]
+        self.demo_places_menu(ctx);
         let (Some(grid), Some(pool)) = (self.grid.as_mut(), self.thumbs.as_ref()) else {
             return;
+        };
+        grid.always_on_top = always_on_top;
+        grid.can_trash_rejected = can_trash_rejected;
+        grid.reading_marks = self
+            .folder
+            .as_ref()
+            .is_some_and(|f| !self.marks.all_known(f));
+        let (recent, settings, reach) = (&self.recent, &self.settings, &self.reach);
+        let lists = || lists_of(recent, settings, reach, current.as_deref());
+        let places = PlacesSource {
+            recent_on: settings.remember_recent,
+            lists: &lists,
+            seen: &seen,
         };
         let exit = grid.ui(
             ui,
@@ -81,12 +124,18 @@ impl RustViewApp {
             &palette,
             &self.checkerboard,
             keyboard,
+            &|path| self.marks.mark_of(path),
+            &places,
         );
         let tile = grid.tile;
         #[cfg(feature = "dev-tools")]
         let settled = grid.settled;
+        if seen.get() {
+            self.ask_places(ctx);
+        }
         match exit {
             Some(Exit::Open(path)) => self.close_grid(Some(path)),
+            Some(Exit::Place(command)) => self.run_place(command, ctx),
             Some(Exit::Do(action)) => self.grid_act(action, None, ctx),
             Some(Exit::ToggleInfo) => self.toggle_info(),
             Some(Exit::Close) => {
@@ -105,6 +154,8 @@ impl RustViewApp {
                     // a dialog was open: only that closes
                 } else if self.close_settings_window() {
                     // a settings window was open: only that closes
+                } else if self.cancel_opening() {
+                    // a folder was being listed: only that is given up
                 } else if self.cancel_grid_op() {
                     // a batch was running: only that is cancelled
                 } else if self.search.is_some() {
@@ -130,6 +181,9 @@ impl RustViewApp {
         #[cfg(feature = "dev-tools")]
         self.screenshot_step(ctx, settled && self.grid_op.is_none());
         self.run_pending_print();
+        self.opening_message(ctx);
+        self.sync_file_menu();
+        self.recent.start();
     }
 
     /// Developer actions of the grid (see `GridState::dev_command`).

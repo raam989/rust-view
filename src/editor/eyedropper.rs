@@ -1,6 +1,6 @@
 //! The eyedropper: reads one pixel of the edited image as a drawing colour.
 
-use eframe::egui::{self, Pos2, Stroke, pos2};
+use eframe::egui::Pos2;
 
 use super::overlay::Mapping;
 use super::pixels::Pixels;
@@ -18,22 +18,11 @@ pub fn sample(image: &Pixels, map: Mapping, p: Pos2) -> Option<[u8; 3]> {
     Some([r, g, b])
 }
 
-/// The dropper icon, drawn by hand (no font has a glyph for it everywhere).
-pub fn paint_icon(painter: &egui::Painter, rect: egui::Rect, color: egui::Color32) {
-    let c = rect.center();
-    let at = |x: f32, y: f32| pos2(c.x + x, c.y + y);
-    let stroke = Stroke::new(1.6, color);
-    // the glass tube, the bulb on top and the tip
-    painter.line_segment([at(-5.0, 5.0), at(3.0, -3.0)], Stroke::new(3.0, color));
-    painter.circle_stroke(at(5.0, -5.0), 2.6, stroke);
-    painter.line_segment([at(-6.5, 6.5), at(-5.0, 5.0)], stroke);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::editor::pixels::tests::numbered;
-    use eframe::egui::{Rect, vec2};
+    use eframe::egui::{Rect, pos2, vec2};
 
     fn map(scale: f32) -> Mapping {
         Mapping {

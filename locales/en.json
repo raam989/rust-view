@@ -15,15 +15,21 @@
     "continue_hint": "Use the arrow keys to go to the next image."
   },
   "viewer": {
+    "animation_first_frames": "Animation too large: only the first {count} frames are shown",
+    "animation_still": "Animation too large: shown as a still image",
     "edit_button": "Edit",
     "edit_button_tip": "Open the editing tools (E)",
-    "drop_hint": "Drop an image here",
+    "drop_hint": "Drop an image or a folder here",
     "position": "{index} / {count}",
     "zoom": "{percent}%",
-    "frame": "Frame {frame} / {count}",
-    "frame_paused": "Frame {frame} / {count} (paused)"
+    "keep_zoom": "Zoom kept",
+    "keep_zoom_tip": "The zoom is kept while paging. Click to turn off (Z)",
+    "keep_zoom_menu": "Keep zoom while paging"
   },
   "video": {
+    "mute": "Mute",
+    "volume": "Volume",
+    "seek": "Position",
     "loading": "Starting the video player…",
     "audio": "Audio file",
     "no_mpv": "Videos are played with mpv, which is not installed.",
@@ -33,6 +39,18 @@
     "open_default": "Open with the default player",
     "failed": "This file could not be played."
   },
+  "playback": {
+    "play": "Play (P)",
+    "pause": "Pause (P)",
+    "prev_frame": "Previous frame (,)",
+    "next_frame": "Next frame (.)",
+    "speed": "Playback speed (↑ ↓)",
+    "loop": "Repeat",
+    "loop_on": "Repeat: on",
+    "loop_off": "Repeat: off",
+    "speed_video": "Playback speed",
+    "slider": "Frame"
+  },
   "unit": {
     "kb": "{value} KB",
     "mb": "{value} MB"
@@ -41,6 +59,9 @@
     "decimal_separator": "."
   },
   "files": {
+    "save_frame": "Save frame as image…",
+    "save_frame_title": "Save frame as image",
+    "frame_over_source": "The animation itself cannot be overwritten.",
     "reveal_mac": "Show in Finder",
     "reveal_windows": "Show in Explorer",
     "reveal_linux": "Open containing folder",
@@ -92,6 +113,8 @@
     "reencode_hint": "Keeps every pixel, at about the original quality."
   },
   "settings": {
+    "remember_recent": "Remember recent files",
+    "remember_recent_hint": "Recently opened files and folders are listed. Switching it off deletes the list.",
     "keep_date": "Rotating keeps the file's date",
     "title": "Settings",
     "language": "Language",
@@ -129,7 +152,11 @@
     "edit_reopen": "Editor after a restart",
     "edit_reopen_hint": "If you quit with the editor open, it opens again at the next start. When paging it always stays as it was.",
     "edit_button": "Edit button in the bottom bar",
-    "edit_button_hint": "The bottom bar then always shows, with the Edit button on the right. Once you know that E opens the editor, you can turn it off: the bar then fades out after a moment.",
+    "edit_button_hint": "Moving the mouse shows the Edit button on the right of the bottom bar. Once you know that E opens the editor, you can turn it off.",
+    "panel_position": "Editor tool panel",
+    "panel_position_hint": "On the left as a column, or across the top in two rows, which leaves the image the full width. The button on the panel switches it too.",
+    "panel_left": "Left",
+    "panel_top": "Top",
     "defaults": "File types",
     "default_all": "Rust-View is the default image viewer.",
     "default_some": "Rust-View opens {n} of {total} image types by default.",
@@ -157,7 +184,12 @@
     "edit_memory_info": "How much memory the editor keeps undo steps in. When it is full, the oldest steps are dropped.",
     "default_title": "Default image viewer",
     "default_info": "The ticked file types open in Rust-View when double-clicked in the Finder.",
-    "default_note": "macOS asks to confirm each type."
+    "default_note": "macOS asks to confirm each type.",
+    "marks": "Marks",
+    "mark_in_jpeg": "Store the mark inside JPEG files",
+    "mark_in_jpeg_info": "Favourite and Trash marks are written into the JPEG file itself. When this is off, and for other formats, a small .xmp file is made next to the picture.",
+    "mark_advance": "Go to the next picture after marking",
+    "mark_advance_info": "In the viewer, after K or X puts a mark on. Removing a mark does not move."
   },
   "edit": {
     "op_flip": "flip",
@@ -202,7 +234,7 @@
     "hint_line": "Shift: horizontal, vertical or 45°",
     "hint_shape": "Shift: square, circle",
     "hint_text": "Click on the image where the text should go",
-    "hint_region": "Select an area, then Apply (↩)",
+    "hint_region": "Select, turn with the round handle, then ↩",
     "hint_clone": "⌥ + click: where to copy from, then paint",
     "hint_clone_ready": "Paint: the source moves along (⌥ + click: new source)",
     "hint_heal": "Paint over the spot: it is filled from the pixels around it",
@@ -221,6 +253,9 @@
     "flip_h": "Flip horizontally",
     "flip_v": "Flip vertically",
     "crop": "Crop",
+    "more": "More…",
+    "more_commands": "More commands",
+    "more_title": "More options",
     "crop_hint": "Drag a frame on the image, then crop (Enter)",
     "lossless_crop": "Lossless JPEG crop",
     "lossless_crop_hint": "The frame's top left corner snaps to the JPEG block grid (8 or 16 px), so the crop is saved without any quality loss.",
@@ -276,6 +311,8 @@
     "sec_options": "Options",
     "panel_collapse": "Collapse the tool panel",
     "panel_expand": "Expand the tool panel",
+    "panel_to_top": "Move the panel to the top",
+    "panel_to_left": "Move the panel to the left",
     "region_shape": "Selection shape",
     "shape_rect": "Rectangle",
     "shape_ellipse": "Ellipse (Shift: circle)",
@@ -316,6 +353,8 @@
     "open_failed": "The image could not be opened for editing.",
     "first_frame_only": "This image has several frames or pages: only the first is edited.",
     "busy_try_again": "The editor is busy, try again in a moment.",
+    "clipboard_name": "Clipboard {date}",
+    "save_first": "Save the picture first.",
     "step_failed": "A step failed unexpectedly; the image is as it was.",
     "multi_frame_save_as": "This file has several pages or frames: saving over it would keep only the first. Saved as a new file instead.",
     "open": "Edit",
@@ -412,7 +451,8 @@
     "i_caption": "Caption",
     "i_keywords": "Keywords",
     "i_byline": "By-line",
-    "i_copyright": "Copyright"
+    "i_copyright": "Copyright",
+    "mark": "Mark"
   },
   "exifdate": {
     "menu": "Change EXIF date…",
@@ -604,6 +644,26 @@
     "hint": "Space: pause · ←→: step · Esc: exit",
     "paused": "Paused"
   },
+  "open_folder": {
+    "menu": "Open folder…",
+    "title": "Open folder",
+    "listing": "Reading the folder… (Esc: cancel)",
+    "empty": "Nothing to show in this folder: {name}",
+    "gone": "Not found: {name}",
+    "denied": "No permission to open: {name}",
+    "package": "Not a folder of pictures: {name}"
+  },
+  "places": {
+    "file_menu": "File",
+    "recent": "Recent",
+    "favourites": "Favourite folders",
+    "favourite_here": "Add this folder to favourites",
+    "recent_folders": "Recent folders",
+    "recent_files": "Recent files",
+    "clear": "Clear list",
+    "unavailable": "not available",
+    "remove": "Remove from favourite folders"
+  },
   "open_file": {
     "menu": "Open…",
     "title": "Open",
@@ -692,7 +752,27 @@
     "videos": "Videos",
     "audio": "Audio"
   },
+  "compare": {
+    "menu": "Compare with the next picture",
+    "leave_menu": "Close the comparison",
+    "nothing": "There is nothing to compare with",
+    "menu_grid": "Compare",
+    "select_two": "Select two pictures",
+    "failed": "The other picture could not be loaded",
+    "reduced": "reduced",
+    "linked_tip": "The two sides move together. Click to move them separately",
+    "unlinked_tip": "The sides move separately. Click to link them again"
+  },
+  "window": {
+    "menu": "Window",
+    "always_on_top": "Always on top"
+  },
+  "clipboard": {
+    "menu": "Open picture from clipboard",
+    "no_picture": "No picture on the clipboard"
+  },
   "help": {
+    "places": "Recent and favourite folders (menu, start screen; File menu on a Mac)",
     "title": "Help",
     "search_hint": "Search functions and keys…",
     "nothing": "Nothing found.",
@@ -714,18 +794,25 @@
     "first_last": "First / last image",
     "zoom": "Zoom in and out (the wheel can page instead, see Settings)",
     "fit": "Fit to window ↔ actual size (1:1)",
+    "keep_zoom": "Keep zoom while paging",
+    "compare": "Compare two pictures side by side",
+    "compare_switch": "Comparison: switch the active side",
+    "compare_link": "Comparison: the chain button links or unlinks the two sides",
     "pan": "Move a zoomed image (right or middle button drag too)",
     "fullscreen": "Full screen",
     "esc": "Closes the topmost window, leaves full screen, then quits",
     "info": "Info panel (EXIF and file details)",
     "grid": "Thumbnail grid ↔ viewer",
     "open": "Open a file",
+    "paste": "Open the picture or file on the clipboard (viewer, grid and editor)",
     "search": "Find files (name, type, date, size, subfolders)",
     "menu": "Context menu (file actions, sorting, filter)",
+    "always_on_top": "Always on top (on a Mac also in the Window menu)",
     "settings": "Settings",
     "help": "This help",
     "pause": "Animation or video: pause / play (Space too for videos)",
     "frame": "Previous / next frame",
+    "anim_speed": "Animation: faster / slower",
     "seek": "Video: jump −5 / +5 / −30 / +30 seconds",
     "volume": "Video: volume, mute",
     "rotate": "Rotate right / left, flip horizontally / vertically (view only; save with ⌘S)",
@@ -735,7 +822,7 @@
     "move_copy": "Move / copy to a folder",
     "copy": "Copy the image / the path",
     "reveal": "Show in Finder",
-    "undo_file": "Undo the last file action",
+    "undo_file": "Undo the last file action or marking",
     "batch": "Batch convert and rename",
     "print": "Print",
     "g_move": "Move the focus",
@@ -743,10 +830,12 @@
     "g_select": "Select: toggle, range, all (drag for a selection box)",
     "g_size": "Thumbnail size",
     "g_ops": "Trash, move, copy, rotate the selected images",
+    "g_compare": "Compare the two selected pictures (or the focused one and the next)",
     "edit": "Open / close the editor",
     "e_undo": "Undo / redo",
     "e_enter": "Apply the crop, straightening or effect",
-    "e_esc": "Clear the selection → close the tool → close the editor",
+    "e_panel": "The panel can be on the left or across the top (its switch button, or Settings). At the top, what does not fit is under “More…” (tool options) and “⋯” (commands).",
+    "e_esc": "Close the “More…” window → clear the selection → close the tool → close the editor",
     "e_grid": "Guide grid on/off (3, 4, 6 or 8 parts)",
     "e_gray": "Grayscale",
     "e_auto": "Auto levels",
@@ -759,6 +848,47 @@
     "viewer_only": "Works only with the editor closed",
     "slideshow": "Slideshow (with options / at once)",
     "s_keys": "During a slideshow: pause, step, stop",
-    "screenshot": "Screenshot"
+    "screenshot": "Screenshot",
+    "mark": "Favourite / mark for the Trash (again: take it off). In the grid: the selected files.",
+    "filter": "Show: only favourites, only marked for the Trash or only unmarked pictures; paging follows the filter."
+  },
+  "marks": {
+    "failed_one": "The mark could not be saved: {error}",
+    "failed_other": "{count} marks could not be saved. First error: {error}",
+    "wait": "Saving marks…",
+    "busy": "Another operation is running, marking is not possible now.",
+    "menu_favourite": "Favourite",
+    "menu_rejected": "Mark for the Trash",
+    "favourite": "Favourite",
+    "rejected": "Marked for the Trash",
+    "set_favourite_one": "{count} file marked as favourite",
+    "set_favourite_other": "{count} files marked as favourites",
+    "set_rejected_one": "{count} file marked for the Trash",
+    "set_rejected_other": "{count} files marked for the Trash",
+    "cleared_one": "Mark removed from {count} file",
+    "cleared_other": "Mark removed from {count} files",
+    "trash_rejected": "Move pictures marked for the Trash…",
+    "purge_title_one": "Move {count} file marked for the Trash to the Trash?",
+    "purge_title_other": "Move {count} files marked for the Trash to the Trash?",
+    "purge_text": "Their .xmp files go with them.",
+    "purge_undo": "This can be undone.",
+    "purge_no_undo": "The app cannot undo this; the files can be restored from the system's Trash.",
+    "purge_reading": "Reading the marks…",
+    "purge_none": "No picture is marked for the Trash.",
+    "purge_changed": "The folder changed, nothing was moved.",
+    "part_skipped_one": "{count} skipped (no longer marked or changed)",
+    "part_skipped_other": "{count} skipped (no longer marked or changed)",
+    "part_failed_one": "{count} failed: {error}",
+    "part_failed_other": "{count} failed, the first: {error}"
+  },
+  "filter": {
+    "all": "No filter",
+    "favourites": "Favourites only",
+    "rejected": "Marked for the Trash only",
+    "unmarked": "Unmarked only",
+    "none": "No such picture in this folder",
+    "off": "Turn the filter off",
+    "off_tip": "Turn the filter off",
+    "reading": "Reading the marks…"
   }
 }

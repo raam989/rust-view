@@ -20,7 +20,7 @@ use mpv::{Event, Mpv, Renderer};
 const MAX_FRAME_SIDE: f32 = 8192.0;
 
 /// What the player knows about the current file (from mpv's property events).
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Clone)]
 pub struct Props {
     /// Playback position, seconds.
     pub time: f64,
@@ -29,12 +29,30 @@ pub struct Props {
     /// 0-100 (mpv allows more).
     pub volume: f64,
     pub muted: bool,
+    /// Playback speed, 1.0 is normal. Every newly opened file starts at 1.0.
+    pub speed: f64,
     /// Displayed video size (after rotation metadata); None for audio.
     pub size: Option<[usize; 2]>,
     /// The file is open and playing (or paused).
     pub loaded: bool,
     /// mpv could not play the file.
     pub error: Option<String>,
+}
+
+impl Default for Props {
+    fn default() -> Self {
+        Self {
+            time: 0.0,
+            duration: None,
+            paused: false,
+            volume: 0.0,
+            muted: false,
+            speed: 1.0,
+            size: None,
+            loaded: false,
+            error: None,
+        }
+    }
 }
 
 /// GL objects of the player, used only on the GL thread (inside the paint callback).
@@ -210,22 +228,28 @@ const OPTIONS: [(&str, &str); 10] = [
     ("video-latency-hacks", "yes"),
 ];
 
+/// What describes the file itself; reported again for every file.
+const FILE_PROPERTIES: [(&str, std::ffi::c_int); 4] = [
+    ("duration", mpv::FORMAT_DOUBLE),
+    ("dwidth", mpv::FORMAT_INT64),
+    ("dheight", mpv::FORMAT_INT64),
+    ("video-params/rotate", mpv::FORMAT_INT64),
+];
+
 impl Player {
     fn new(mpv: Mpv) -> Self {
         let mpv = Arc::new(mpv);
         mpv.set_wakeup_callback(wake_ui);
         for (name, format) in [
             ("time-pos", mpv::FORMAT_DOUBLE),
-            ("duration", mpv::FORMAT_DOUBLE),
             ("pause", mpv::FORMAT_FLAG),
             ("volume", mpv::FORMAT_DOUBLE),
             ("mute", mpv::FORMAT_FLAG),
-            ("dwidth", mpv::FORMAT_INT64),
-            ("dheight", mpv::FORMAT_INT64),
-            ("video-params/rotate", mpv::FORMAT_INT64),
+            ("speed", mpv::FORMAT_DOUBLE),
         ] {
             mpv.observe(name, format);
         }
+        mpv.observe_again(&FILE_PROPERTIES);
         let gl = Arc::new(Mutex::new(GlState {
             mpv: Arc::clone(&mpv),
             renderer: None,
@@ -279,7 +303,10 @@ impl Player {
         while let Some(event) = self.mpv.poll_event() {
             let p = &mut self.props;
             match event {
-                Event::FileLoaded => p.loaded = true,
+                Event::FileLoaded => {
+                    p.loaded = true;
+                    self.mpv.observe_again(&FILE_PROPERTIES);
+                }
                 Event::EndFile { error: Some(e) } => {
                     log::warn!("video: cannot play: {e}");
                     p.error = Some(e);
@@ -289,6 +316,7 @@ impl Player {
                     "time-pos" => p.time = v,
                     "duration" => p.duration = Some(v),
                     "volume" => p.volume = v,
+                    "speed" => p.speed = v,
                     _ => {}
                 },
                 Event::Flag(name, v) => match name.as_str() {
@@ -374,6 +402,11 @@ impl Player {
         self.mpv.set_flag("mute", !self.props.muted);
     }
 
+    /// Changes the tempo (mpv keeps the pitch of the sound).
+    pub fn set_speed(&self, speed: f64) {
+        self.mpv.set_double("speed", speed);
+    }
+
     /// Draws the current video frame into `rect` (screen points), clipped to the painter.
     /// Without a known video size it only prepares mpv's renderer: mpv reports the size
     /// (and starts playing) only once it can render.
@@ -395,6 +428,7 @@ impl Player {
 /// Starts playing `path` (replacing the current file).
 fn load(mpv: &Mpv, path: &str) -> Result<(), String> {
     log::info!("video: loadfile");
+    mpv.set_double("speed", 1.0);
     mpv.command(&["loadfile", path, "replace"])?;
     mpv.set_flag("pause", false);
     Ok(())
@@ -618,6 +652,92 @@ mod tests {
 
         mpv.set_double("volume", 40.0);
         assert!(wait_for(&mpv, |e| *e == Event::Double("volume".into(), 40.0)).is_some());
+    }
+
+    /// Handles the player's events until `speed` is reported (up to 5 s).
+    fn wait_for_speed(player: &mut super::Player, speed: f64) -> bool {
+        let end = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < end {
+            player.handle_events();
+            if player.props.loaded && player.props.speed == speed {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        false
+    }
+
+    #[test]
+    fn every_opened_file_starts_at_normal_speed() {
+        let candidates = crate::platform::libmpv_candidates();
+        let options = [
+            ("vo", "null"),
+            ("ao", "null"),
+            ("config", "no"),
+            ("idle", "yes"),
+            ("keep-open", "yes"),
+        ];
+        let Ok(mpv) = Mpv::load(&candidates, &options) else {
+            eprintln!("libmpv not installed: test skipped");
+            return;
+        };
+        // An audio file loads without the video renderer (there is none in a test).
+        let tone = crate::test_data().join("videok/hang.wav");
+        if !tone.exists() {
+            eprintln!("missing {tone:?}: run make_test_images.py --only videok");
+            return;
+        }
+        let mut player = super::Player::new(mpv);
+        assert_eq!(player.props.speed, 1.0);
+        player.open(&tone);
+        assert!(wait_for_speed(&mut player, 1.0), "first open");
+        player.set_speed(2.0);
+        assert!(wait_for_speed(&mut player, 2.0), "set");
+        // The same file again: mpv would keep the 2x.
+        player.open(&tone);
+        assert_eq!(player.props.speed, 1.0);
+        assert!(wait_for_speed(&mut player, 1.0), "reopen");
+        // And mpv really is at 1x: a change is reported again.
+        player.set_speed(0.5);
+        assert!(wait_for_speed(&mut player, 0.5));
+    }
+
+    #[test]
+    fn the_same_size_and_length_are_reported_for_every_file() {
+        let options = [
+            ("vo", "null"),
+            ("ao", "null"),
+            ("config", "no"),
+            ("idle", "yes"),
+            ("keep-open", "yes"),
+        ];
+        let Ok(mpv) = Mpv::load(&crate::platform::libmpv_candidates(), &options) else {
+            eprintln!("libmpv not installed: test skipped");
+            return;
+        };
+        let clip = crate::test_data().join("videok/klip.mp4");
+        if !clip.exists() {
+            eprintln!("missing {clip:?}: run make_test_images.py --only videok");
+            return;
+        }
+        let mut player = super::Player::new(mpv);
+        // There is no renderer here: open at once instead of waiting for one.
+        player.gl.lock().unwrap().renderer_failed = true;
+        for round in 1..=3 {
+            player.open(&clip);
+            assert_eq!(player.props.size, None);
+            let end = Instant::now() + Duration::from_secs(5);
+            while player.props.size.is_none() || player.props.duration.is_none() {
+                assert!(
+                    Instant::now() < end,
+                    "round {round}: size {:?}, duration {:?}",
+                    player.props.size,
+                    player.props.duration
+                );
+                player.handle_events();
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
     }
 
     #[test]

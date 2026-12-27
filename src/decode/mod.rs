@@ -88,14 +88,92 @@ impl DecodeError {
 /// Decodes `path`. `target` is the largest size the image needs on screen (physical pixels):
 /// JPEGs are then decoded at a reduced size that still covers it.
 pub fn decode(path: &Path, target: Option<[usize; 2]>) -> Result<DecodedImage, DecodeError> {
+    decode_within(path, target, None).map(|(image, _)| image)
+}
+
+/// Like `decode`, but the result has at most `max_pixels` pixels: a JPEG is decoded at a
+/// smaller scale, anything else is decoded and then shrunk. The flag says that the limit
+/// made it smaller. Animations are left whole (their frames must fit the first one).
+pub fn decode_within(
+    path: &Path,
+    target: Option<[usize; 2]>,
+    max_pixels: Option<usize>,
+) -> Result<(DecodedImage, bool), DecodeError> {
     let start = Instant::now();
     if exe_icons::is_exe_path(path) {
-        return exe_icons::decode_file(path);
+        return exe_icons::decode_file(path).map(|image| (image, false));
     }
     let bytes = std::fs::read(path).map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound => DecodeError::NotFound,
         _ => DecodeError::Io(e.to_string()),
     })?;
+    let mut decoded = decode_content(bytes, path, target, max_pixels, start)?;
+    let Some(max) = max_pixels else {
+        return Ok((decoded, false));
+    };
+    // A JPEG may have been held back by the decoder already.
+    let mut held = decoded.format == "JPEG" && {
+        let [w, h] = decoded.original_size;
+        let factor = jpeg::choose_scale(w, h, target);
+        factor.scale(w).saturating_mul(factor.scale(h)) > max
+    };
+    let [w, h] = decoded.image.resolution();
+    if w * h > max && decoded.animation_source.is_none() {
+        decoded.image = shrink(std::mem::take(&mut decoded.image), max);
+        decoded.decode_ms = start.elapsed().as_secs_f64() * 1000.0;
+        held = true;
+    }
+    Ok((decoded, held))
+}
+
+/// `image` scaled down (keeping its shape) to at most `max_pixels`; the large one is freed.
+fn shrink(image: ColorImage, max_pixels: usize) -> ColorImage {
+    let [w, h] = image.resolution();
+    let scale = (max_pixels as f64 / (w * h) as f64).sqrt();
+    let side = |s: usize| ((s as f64 * scale) as u32).max(1);
+    let bytes: &[u8] = image.as_raw();
+    let view = image::ImageBuffer::<image::Rgba<u8>, &[u8]>::from_raw(w as u32, h as u32, bytes)
+        .expect("four bytes per pixel");
+    let small = image::imageops::thumbnail(&view, side(w), side(h));
+    ColorImage::from_rgba_premultiplied(
+        [small.width() as usize, small.height() as usize],
+        small.as_raw(),
+    )
+}
+
+/// How many pixels a full resolution decode of an image of `format` and `original` size can
+/// have at most under `max_pixels`.
+pub fn largest_within(format: &str, original: [usize; 2], max_pixels: usize) -> usize {
+    let [w, h] = original;
+    match format {
+        "JPEG" => {
+            let factor = jpeg::factor_within(w, h, turbojpeg::ScalingFactor::ONE, max_pixels);
+            factor.scale(w) * factor.scale(h)
+        }
+        // A drawing has no pixels of its own: it can be drawn larger than its stated size.
+        "SVG" => max_pixels,
+        _ => max_pixels.min(w.saturating_mul(h)),
+    }
+}
+
+/// Decodes an image that is only in memory (the clipboard): like `decode` for a file with
+/// this content. Without a file name a format with no signature (TGA) is not recognised.
+pub fn decode_bytes(
+    bytes: Vec<u8>,
+    target: Option<[usize; 2]>,
+) -> Result<DecodedImage, DecodeError> {
+    decode_content(bytes, Path::new(""), target, None, Instant::now())
+}
+
+/// The part of `decode` after reading. `path` only helps where the content does not tell
+/// the format; `start` is when the work began (for `decode_ms`).
+fn decode_content(
+    bytes: Vec<u8>,
+    path: &Path,
+    target: Option<[usize; 2]>,
+    max_pixels: Option<usize>,
+    start: Instant,
+) -> Result<DecodedImage, DecodeError> {
     if bytes.is_empty() {
         return Err(DecodeError::Corrupt("empty file".into()));
     }
@@ -107,7 +185,7 @@ pub fn decode(path: &Path, target: Option<[usize; 2]>) -> Result<DecodedImage, D
         return Ok(decoded);
     }
     let mut decoded = if jpeg::is_jpeg(&bytes) {
-        let mut d = jpeg::decode(&bytes, target)?;
+        let mut d = jpeg::decode(&bytes, target, max_pixels)?;
         d.refinable = d.image.width() < d.original_size[0];
         d
     } else if svg::is_svg_file(&bytes, path) {

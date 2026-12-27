@@ -105,6 +105,10 @@ pub fn set_language(setting: &str) {
 
 /// The translated text for `key` (English if missing, the key itself if missing there too).
 pub fn t(key: &str) -> String {
+    #[cfg(test)]
+    if let Some(text) = test_language::lookup(key) {
+        return text;
+    }
     let guard = STRINGS.read().unwrap_or_else(|e| e.into_inner());
     let Some(s) = guard.as_ref() else {
         return key.to_owned();
@@ -114,6 +118,26 @@ pub fn t(key: &str) -> String {
         .or_else(|| s.english.get(key))
         .cloned()
         .unwrap_or_else(|| key.to_owned())
+}
+
+/// Tests that need the texts of one language: the language is set for the calling thread
+/// only, so tests running in parallel do not disturb each other.
+#[cfg(test)]
+pub(crate) mod test_language {
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+
+    thread_local! {
+        static TEXTS: RefCell<Option<HashMap<String, String>>> = const { RefCell::new(None) };
+    }
+
+    pub(crate) fn set(code: &str) {
+        TEXTS.with_borrow_mut(|t| *t = Some(super::load(code)));
+    }
+
+    pub(super) fn lookup(key: &str) -> Option<String> {
+        TEXTS.with_borrow(|t| t.as_ref()?.get(key).cloned())
+    }
 }
 
 /// Like `t`, with `{name}` placeholders replaced.

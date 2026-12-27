@@ -17,7 +17,7 @@ use crate::editor::ops;
 use crate::editor::pixels::Pixels;
 use crate::editor::save::{self, Format};
 use crate::files::batch::Progress;
-use crate::files::{self, lossless};
+use crate::files::{self, lossless, marks::SaveMark};
 use crate::media::{self, Kind};
 
 use super::pattern;
@@ -307,7 +307,7 @@ fn convert_image(
         None
     };
     let has_exif = job.keep_exif && original.as_deref().is_some_and(has_exif);
-    let bytes = save::encode(
+    let mut bytes = save::encode(
         &px,
         format,
         job.quality,
@@ -315,6 +315,10 @@ fn convert_image(
         original.as_deref().filter(|_| job.keep_exif),
     )?;
     let exif_dropped = has_exif && matches!(format, Format::Tiff | Format::Bmp);
+    let jpeg_out = format == Format::Jpeg;
+    let carried = jpeg_out && job.keep_exif && original.is_some();
+    let mark = SaveMark::new(Some(path), None, jpeg_out, carried);
+    mark.apply(&mut bytes);
 
     // 7. name and atomic write
     let dir = out_folder(path, &job.out_dir);
@@ -355,6 +359,7 @@ fn convert_image(
             target
         }
     };
+    mark.finish(&output);
     Ok(Outcome::Done {
         output,
         first_frame_only,
@@ -423,7 +428,7 @@ fn write_numbered(
     mtime: Option<SystemTime>,
 ) -> Result<PathBuf, String> {
     loop {
-        let target = files::free_name(dir, name, |p| p.exists());
+        let target = files::free_name(dir, name, files::taken);
         match write_new(&target, bytes, mtime, false) {
             Ok(()) => return Ok(target),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,

@@ -50,3 +50,17 @@ pub fn copy_attributes(from: &Path, to: &Path) -> std::io::Result<()> {
         Err(std::io::Error::last_os_error())
     }
 }
+
+/// Whether the Finder shows this folder as one file.
+pub fn is_package(path: &Path) -> bool {
+    let path = NSString::from_str(&path.to_string_lossy());
+    objc2::rc::autoreleasepool(|_| {
+        // SAFETY: NSWorkspace may be used from any thread; the selector takes a path and
+        // returns a BOOL.
+        unsafe {
+            let workspace: *mut objc2::runtime::AnyObject =
+                objc2::msg_send![objc2::class!(NSWorkspace), sharedWorkspace];
+            objc2::msg_send![workspace, isFilePackageAtPath: &*path]
+        }
+    })
+}

@@ -45,6 +45,17 @@ pub struct Summary {
 }
 
 impl Summary {
+    /// Where the moved files went, as `(from, to)`; call before [`Summary::undo`].
+    pub fn moves(&self) -> Vec<(PathBuf, PathBuf)> {
+        self.undo
+            .iter()
+            .filter_map(|u| match u {
+                Undo::Moved { from, to } => Some((from.clone(), to.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// All the steps as one undoable group (None if nothing can be taken back).
     pub fn undo(&mut self) -> Option<Undo> {
         match self.undo.len() {
@@ -80,13 +91,30 @@ pub fn trash_all(
     trash_fn: impl Fn(&Path) -> std::io::Result<Option<PathBuf>>,
     p: &Progress,
 ) -> Summary {
-    each(paths, p, |path, s| match trash(path, &trash_fn) {
-        Ok(undo) => {
-            s.done += 1;
-            s.removed.push(path.to_path_buf());
-            s.undo.extend(undo);
+    trash_checked(paths, |_| true, trash_fn, p)
+}
+
+/// `trash_all`, asking `still` right before each file: a refused one stays and counts as
+/// skipped.
+pub fn trash_checked(
+    paths: &[PathBuf],
+    still: impl Fn(&Path) -> bool,
+    trash_fn: impl Fn(&Path) -> std::io::Result<Option<PathBuf>>,
+    p: &Progress,
+) -> Summary {
+    each(paths, p, |path, s| {
+        if !still(path) {
+            s.skipped += 1;
+            return;
         }
-        Err(e) => s.fail(e),
+        match trash(path, &trash_fn) {
+            Ok(undo) => {
+                s.done += 1;
+                s.removed.push(path.to_path_buf());
+                s.undo.extend(undo);
+            }
+            Err(e) => s.fail(e),
+        }
     })
 }
 

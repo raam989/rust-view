@@ -1,6 +1,6 @@
 [package]
 name = "rust-view"
-version = "1.0.1"
+version = "1.1.0"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT"
@@ -44,6 +44,7 @@ qcms = "0.3"
 libloading = "0.9"
 resvg = "0.51"
 kamadak-exif = "0.6"
+roxmltree = "0.21.3"
 natord = "1.0"
 unicode-normalization = "0.1"
 serde = { version = "1", features = ["derive"] }

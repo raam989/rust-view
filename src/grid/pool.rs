@@ -37,7 +37,11 @@ fn thread_count() -> usize {
 impl Pool {
     /// Starts the threads. Called when the grid is first opened, never at app start.
     pub fn new(budget_mb: u32) -> Option<Self> {
-        let root = store::default_root()?;
+        Self::in_dir(store::default_root()?, budget_mb)
+    }
+
+    /// `new` with the disk cache in `root` (tests keep away from the user's).
+    pub fn in_dir(root: std::path::PathBuf, budget_mb: u32) -> Option<Self> {
         let disk = DiskCache::new(root, u64::from(budget_mb) * 1024 * 1024);
         let shared = Arc::new(Shared {
             queue: Mutex::new(JobQueue::default()),

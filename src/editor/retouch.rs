@@ -13,47 +13,6 @@ pub enum RegionShape {
     Ellipse,
 }
 
-/// How much of the pixel (x, y) lies inside the shape drawn in `r`: 1 inside, 0 outside,
-/// a ramp about one pixel wide at the border (so the edge is not jagged).
-pub fn coverage(shape: RegionShape, r: PxRect, x: usize, y: usize) -> f32 {
-    if shape == RegionShape::Rect {
-        return 1.0;
-    }
-    let (a, b) = (r.w as f32 / 2.0, r.h as f32 / 2.0);
-    let dx = x as f32 + 0.5 - (r.x as f32 + a);
-    let dy = y as f32 + 0.5 - (r.y as f32 + b);
-    let f = ((dx / a).powi(2) + (dy / b).powi(2)).sqrt();
-    let grad = ((dx / (a * a)).powi(2) + (dy / (b * b)).powi(2)).sqrt();
-    if grad < 1e-6 {
-        return 1.0;
-    }
-    let signed = (f - 1.0) * f / grad;
-    (0.5 - signed).clamp(0.0, 1.0)
-}
-
-/// Keeps the change inside the shape: pixels of `r` outside it go back to `before`, the
-/// border pixels are mixed. A rectangle keeps everything.
-pub fn restrict(p: &mut Pixels, before: &Pixels, r: PxRect, shape: RegionShape) {
-    if shape == RegionShape::Rect {
-        return;
-    }
-    for y in r.y..r.bottom() {
-        for x in r.x..r.right() {
-            let c = coverage(shape, r, x, y);
-            if c >= 1.0 {
-                continue;
-            }
-            let i = y * p.width + x;
-            p.data[i] = if c <= 0.0 {
-                before.data[i]
-            } else {
-                let (new, old) = (to_px(p.data[i]), to_px(before.data[i]));
-                from_px(std::array::from_fn(|k| old[k] + (new[k] - old[k]) * c))
-            };
-        }
-    }
-}
-
 /// Squares of `block` pixels, each filled with its average colour (from the rectangle's
 /// top left corner, so the squares do not depend on the image edge).
 pub fn pixelate(p: &mut Pixels, r: PxRect, block: usize) {
@@ -82,7 +41,7 @@ pub fn pixelate(p: &mut Pixels, r: PxRect, block: usize) {
 }
 
 /// Straight colour from alpha-weighted sums over `n` pixels.
-fn average(sum: [f64; 4], n: f64) -> [u8; 4] {
+pub(super) fn average(sum: [f64; 4], n: f64) -> [u8; 4] {
     if sum[3] <= 0.0 {
         return [0, 0, 0, 0];
     }
@@ -297,39 +256,6 @@ mod tests {
 
     fn rect(x: usize, y: usize, w: usize, h: usize) -> PxRect {
         PxRect { x, y, w, h }
-    }
-
-    #[test]
-    fn ellipse_coverage_is_one_inside_zero_outside_and_partial_at_the_border() {
-        let r = rect(10, 10, 40, 20);
-        let e = RegionShape::Ellipse;
-        assert_eq!(coverage(e, r, 29, 19), 1.0, "centre");
-        assert_eq!(coverage(e, r, 10, 10), 0.0, "corner");
-        assert_eq!(coverage(e, r, 49, 29), 0.0, "corner");
-        assert_eq!(coverage(RegionShape::Rect, r, 10, 10), 1.0);
-        // Along the middle row the ramp is a pixel or two wide at the left border.
-        let ramp: Vec<f32> = (10..14).map(|x| coverage(e, r, x, 19)).collect();
-        assert!(ramp.windows(2).all(|w| w[0] <= w[1]), "{ramp:?}");
-        assert!(ramp.iter().any(|&c| c > 0.0 && c < 1.0), "{ramp:?}");
-        assert_eq!(ramp[3], 1.0);
-    }
-
-    #[test]
-    fn restrict_keeps_the_outside_of_the_ellipse() {
-        let data = (0..32 * 32)
-            .map(|i| [(i % 251) as u8, (i % 13 * 19) as u8, 0, 255])
-            .collect();
-        let before = Pixels::new(32, 32, data);
-        let r = rect(4, 4, 24, 24);
-        let mut round = before.clone();
-        pixelate(&mut round, r, 8);
-        let flat = round.clone();
-        restrict(&mut round, &before, r, RegionShape::Ellipse);
-        // Corners of the box are the old pixels, the middle is pixelated.
-        assert_eq!(round.data[4 * 32 + 4], before.data[4 * 32 + 4]);
-        assert_eq!(round.data[16 * 32 + 16], flat.data[16 * 32 + 16]);
-        // Nothing outside the box moved.
-        assert_eq!(round.data[0], before.data[0]);
     }
 
     #[test]

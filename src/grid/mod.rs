@@ -10,7 +10,7 @@
 mod generate;
 mod input;
 pub mod layout;
-mod menu;
+pub(crate) mod menu;
 mod pool;
 mod queue;
 mod select;
@@ -23,18 +23,25 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Shape, Stroke, vec2};
 
-use crate::folder::Folder;
+use crate::editor::icons::{self, Icon};
+use crate::folder::{Filter, Folder};
 use crate::i18n::{t, t_args, t_count};
+use crate::marks::Mark;
 use crate::media::Kind;
 use crate::theme::Palette;
+use crate::ui::places_menu::PlacesSource;
 use crate::viewer::Checkerboard;
 use generate::Source;
 pub use input::GridAction;
+
+/// The mark of a file, as far as it is known.
+pub type MarkOf<'a> = dyn Fn(&Path) -> Option<Mark> + 'a;
 use input::{Command, SizeChange};
 use layout::GAP;
 pub use pool::Pool;
 use queue::Job;
 use select::Mods;
+pub use select::Selection;
 use textures::{Lookup, Textures};
 
 /// Time per frame the UI thread may spend uploading finished thumbnails.
@@ -55,6 +62,8 @@ pub enum Exit {
     Do(GridAction),
     /// I: the info panel on / off.
     ToggleInfo,
+    /// Something from the recent or favourite lists of the menu.
+    Place(crate::places::Command),
 }
 
 /// "3-7" -> (3, 7) (developer actions).
@@ -89,6 +98,18 @@ struct Stats {
     failed: usize,
 }
 
+/// The header's sign of the filter: funnel icon and name, a click turns it off.
+fn filter_chip(ui: &mut egui::Ui, label: &str, color: egui::Color32) -> egui::Response {
+    let icon_size = vec2(14.0, 14.0);
+    let id = egui::IdSalt::new("grid_filter_icon");
+    let button = egui::Button::new((egui::Atom::custom(id, icon_size), label.to_owned()));
+    let out = button.atom_ui(ui);
+    if let Some(rect) = out.rect(id) {
+        icons::paint(ui.painter(), rect, Icon::Filter, color);
+    }
+    out.response
+}
+
 pub struct GridState {
     /// Position of the focused tile in the folder.
     pub focus: usize,
@@ -100,8 +121,16 @@ pub struct GridState {
     pub progress: Option<Progress>,
     /// The user pressed Cancel (the app reads and clears it).
     pub cancel_requested: bool,
+    /// The window is kept above the others: the check mark in the menu (the app fills this).
+    pub always_on_top: bool,
+    /// For the menu: "move pictures marked for the Trash" is possible.
+    pub can_trash_rejected: bool,
     /// The grid shows search results: the header text (the app fills this).
     pub search_label: Option<String>,
+    /// The mark filter in effect (the app fills this through the folder).
+    filter: Filter,
+    /// Marks are still being read (the app fills this).
+    pub reading_marks: bool,
     /// Search root: the status text shows each file's folder relative to it.
     pub search_root: Option<PathBuf>,
     /// The user pressed "Back" next to the search header (the app reads and clears it).
@@ -119,12 +148,16 @@ pub struct GridState {
     /// Files that changed since the grid opened, with their change count (see `Job`).
     generations: HashMap<PathBuf, u32>,
     scroll_to_focus: bool,
+    /// The tiles on screen in the last frame (positions in the folder).
+    shown: std::ops::Range<usize>,
     /// Columns and visible rows of the last frame (for the keys).
     cols: usize,
     cell: [f32; 2],
     page_rows: usize,
-    /// Length of the folder list the selection was last checked against.
-    listed: usize,
+    /// The view of the folder the selection was last checked against.
+    listed: u64,
+    /// The folder listing the focus was last checked against.
+    listed_files: u64,
     opened: Instant,
     first_frame_logged: bool,
     /// All visible thumbnails are in place.
@@ -141,7 +174,11 @@ impl GridState {
             sel: select::Selection::default(),
             progress: None,
             cancel_requested: false,
+            always_on_top: false,
+            can_trash_rejected: false,
             search_label: None,
+            filter: Filter::All,
+            reading_marks: false,
             search_root: None,
             back_requested: false,
             drag: None,
@@ -151,16 +188,28 @@ impl GridState {
             backlog: VecDeque::new(),
             sent: Vec::new(),
             generations: HashMap::new(),
+            shown: 0..0,
             scroll_to_focus: true,
             cols: 1,
             cell: [100.0, 100.0],
             page_rows: 1,
             listed: 0,
+            listed_files: 0,
             opened: Instant::now(),
             first_frame_logged: false,
             settled: false,
             stats: Stats::default(),
         }
+    }
+
+    /// Moves the focus to `path` and brings it into view.
+    pub fn focus_on(&mut self, path: PathBuf) {
+        self.focus_path = Some(path);
+        self.scroll_to_focus = true;
+    }
+
+    pub fn scroll_to_focus(&mut self) {
+        self.scroll_to_focus = true;
     }
 
     /// The file changed on disk: its thumbnail is made again.
@@ -239,6 +288,7 @@ impl GridState {
     }
 
     /// Draws the grid and handles its input. `keyboard`: no window has the keyboard.
+    #[allow(clippy::too_many_arguments)]
     pub fn ui(
         &mut self,
         ui: &mut egui::Ui,
@@ -247,17 +297,21 @@ impl GridState {
         palette: &Palette,
         checker: &Checkerboard,
         keyboard: bool,
+        mark_of: &MarkOf,
+        places: &PlacesSource<'_>,
     ) -> Option<Exit> {
         let ctx = ui.ctx().clone();
         self.textures.next_frame();
         self.receive(pool, &ctx);
 
         let len = folder.map_or(0, Folder::len);
+        self.filter = folder.map_or(Filter::All, Folder::filter);
         self.sync_focus(folder);
 
         let paths: &[PathBuf] = folder.map_or(&[], Folder::paths);
-        if paths.len() != self.listed {
-            self.listed = paths.len();
+        let view = folder.map_or(0, Folder::view_revision);
+        if view != self.listed {
+            self.listed = view;
             self.sel.retain_listed(paths);
         }
         let mut exit = None;
@@ -299,7 +353,7 @@ impl GridState {
                 let slider = egui::Slider::new(&mut tile, layout::MIN_TILE..=layout::MAX_TILE)
                     .show_value(false);
                 ui.spacing_mut().slider_width = 160.0;
-                if ui.add(slider).changed() {
+                if crate::theme::with_rails(ui, |ui| ui.add(slider)).changed() {
                     self.set_tile(tile);
                 }
                 if let Some(label) = &self.search_label {
@@ -308,6 +362,15 @@ impl GridState {
                         self.back_requested = true;
                     }
                     ui.label(egui::RichText::new(label).color(palette.text));
+                }
+                if let Some(key) = self.filter.label_key() {
+                    ui.separator();
+                    if filter_chip(ui, &t(key), palette.text)
+                        .on_hover_text(t("filter.off_tip"))
+                        .clicked()
+                    {
+                        exit = Some(Exit::Do(GridAction::Filter(Filter::All)));
+                    }
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if let Some(p) = &self.progress {
@@ -362,9 +425,21 @@ impl GridState {
         ui.painter().rect_filled(area, 0.0, palette.bg);
         match folder {
             None => self.message(ui, area, palette, &t("grid.loading")),
-            Some(f) if f.len() == 0 => self.message(ui, area, palette, &t("grid.empty")),
+            Some(f) if f.all().is_empty() => self.message(ui, area, palette, &t("grid.empty")),
+            Some(f) if f.len() == 0 => {
+                if self.reading_marks {
+                    self.message(ui, area, palette, &t("filter.reading"));
+                } else {
+                    self.message(ui, area, palette, &t("filter.none"));
+                    let button =
+                        Rect::from_center_size(area.center() + vec2(0.0, 40.0), vec2(260.0, 32.0));
+                    if ui.put(button, egui::Button::new(t("filter.off"))).clicked() {
+                        exit = Some(Exit::Do(GridAction::Filter(Filter::All)));
+                    }
+                }
+            }
             Some(f) => {
-                if let Some(e) = self.scroll_area(ui, f, pool, palette, checker) {
+                if let Some(e) = self.scroll_area(ui, f, pool, palette, checker, mark_of, places) {
                     exit = Some(e);
                 }
             }
@@ -372,7 +447,18 @@ impl GridState {
 
         if self.demo_menu {
             let targets = self.targets(folder);
-            menu::demo(&ctx, area.min + vec2(260.0, 120.0), &targets);
+            menu::demo(
+                &ctx,
+                area.min + vec2(260.0, 120.0),
+                &targets,
+                menu::Flags {
+                    always_on_top: self.always_on_top,
+                    can_trash_rejected: self.can_trash_rejected,
+                },
+                mark_of,
+                self.filter,
+                places,
+            );
         }
         self.textures.evict();
         if !self.backlog.is_empty() {
@@ -441,6 +527,8 @@ impl GridState {
     /// Keeps `focus` and `focus_path` in step when the folder is listed again.
     fn sync_focus(&mut self, folder: Option<&Folder>) {
         let Some(folder) = folder else { return };
+        let listed_again = folder.revision() != self.listed_files;
+        self.listed_files = folder.revision();
         let len = folder.len();
         if len == 0 {
             return;
@@ -448,12 +536,17 @@ impl GridState {
         match &self.focus_path {
             Some(path) if folder.get(self.focus) != Some(path) => {
                 self.focus = folder.index_of(path).unwrap_or(self.focus.min(len - 1));
-                self.scroll_to_focus = true;
+                self.scroll_to_focus |= listed_again;
             }
             Some(_) => {}
             None => self.focus = self.focus.min(len - 1),
         }
         self.focus_path = folder.get(self.focus).cloned();
+    }
+
+    /// The tiles on screen in the last frame.
+    pub fn shown(&self) -> std::ops::Range<usize> {
+        self.shown.clone()
     }
 
     pub fn focused_path(&self, folder: Option<&Folder>) -> Option<PathBuf> {
@@ -479,6 +572,7 @@ impl GridState {
     }
 
     /// The scrolling part: lays out only the visible rows.
+    #[allow(clippy::too_many_arguments)]
     fn scroll_area(
         &mut self,
         ui: &mut egui::Ui,
@@ -486,6 +580,8 @@ impl GridState {
         pool: &Pool,
         palette: &Palette,
         checker: &Checkerboard,
+        mark_of: &MarkOf,
+        places: &PlacesSource<'_>,
     ) -> Option<Exit> {
         let ppp = ui.ctx().pixels_per_point();
         let tier = layout::tier_for(self.tile, ppp);
@@ -520,6 +616,7 @@ impl GridState {
 
                 // What to produce: visible tiles first, then the spare rows below, then above.
                 let shown = layout::items_of_rows(visible.clone(), cols, len);
+                self.shown = shown.clone();
                 let below = layout::items_of_rows(visible.end..spare.end, cols, len);
                 let above = layout::items_of_rows(spare.start..visible.start, cols, len);
                 let queued: HashSet<(&Path, u32)> = self
@@ -613,16 +710,22 @@ impl GridState {
                             .on_hover_text(paths[i].to_string_lossy().into_owned());
                     }
                 }
+                let filter = self.filter;
                 let targets = self.sel.in_order(paths);
                 let mut chosen = None;
                 response.context_menu(|ui| {
-                    chosen = menu::show(ui, &targets);
+                    let flags = menu::Flags {
+                        always_on_top: self.always_on_top,
+                        can_trash_rejected: self.can_trash_rejected,
+                    };
+                    chosen = menu::show(ui, &targets, flags, mark_of, filter, places);
                 });
                 match chosen {
                     Some(menu::Choice::Open) => {
                         exit = targets.first().cloned().map(Exit::Open);
                     }
                     Some(menu::Choice::Do(action)) => exit = Some(Exit::Do(action)),
+                    Some(menu::Choice::Place(command)) => exit = Some(Exit::Place(command)),
                     None => {}
                 }
 
@@ -632,6 +735,7 @@ impl GridState {
                         focused: i == self.focus,
                         selected: self.sel.contains(path),
                         hovered: hover == Some(i),
+                        mark: mark_of(path),
                     };
                     self.paint_tile(
                         ui.painter(),
@@ -768,6 +872,8 @@ impl GridState {
             vec2(tile, tile),
         );
         let kind = crate::media::kind(path);
+        // Where the picture (or what stands for it) is: the mark goes into its corner.
+        let mut picture = square.shrink(tile * 0.08);
         match (kind, self.textures.lookup(path, tier)) {
             (Some(Kind::Image), Lookup::Ready(tex)) => {
                 let scale = tile / tex.size[0].max(tex.size[1]).max(1) as f32;
@@ -776,6 +882,7 @@ impl GridState {
                     Pos2::new(square.center().x - size.x / 2.0, square.bottom() - size.y),
                     size,
                 );
+                picture = rect;
                 if tex.has_alpha {
                     checker.paint(painter, rect);
                 }
@@ -800,6 +907,10 @@ impl GridState {
                 painter.rect_filled(square.shrink(tile * 0.08), 4.0, palette.control);
             }
             (kind, _) => self.paint_media_icon(painter, square, kind, path, palette),
+        }
+
+        if let Some(mark) = look.mark {
+            paint_mark_badge(painter, picture, square, tile, mark);
         }
 
         // The file name, centred under its tile, shortened in the middle to the tile width.
@@ -873,11 +984,35 @@ impl GridState {
     }
 }
 
+/// The mark in the top right corner of a tile's picture: white on a dark disc with a light
+/// rim, readable over any picture and in both themes.
+fn paint_mark_badge(painter: &egui::Painter, picture: Rect, square: Rect, tile: f32, mark: Mark) {
+    let size = (tile * 0.16).clamp(18.0, 28.0);
+    // A very low picture (a panorama) leaves no corner of its own: stay in the square.
+    let top = (picture.top() + 3.0).min(square.bottom() - size - 2.0);
+    let badge = Rect::from_min_size(
+        Pos2::new(picture.right() - size - 3.0, top),
+        vec2(size, size),
+    );
+    painter.circle(
+        badge.center(),
+        size / 2.0,
+        Color32::from_black_alpha(180),
+        Stroke::new(1.0, Color32::from_white_alpha(140)),
+    );
+    let icon = match mark {
+        Mark::Favourite => Icon::Star,
+        Mark::Rejected => Icon::Trash,
+    };
+    icons::paint(painter, badge.shrink(size * 0.18), icon, Color32::WHITE);
+}
+
 #[derive(Clone, Copy)]
 struct TileLook {
     focused: bool,
     selected: bool,
     hovered: bool,
+    mark: Option<Mark>,
 }
 
 #[cfg(test)]

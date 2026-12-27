@@ -32,6 +32,8 @@ pub(super) enum Done {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum Kind {
     Trash,
+    /// The pictures marked for the Trash.
+    TrashRejected,
     Copy,
     Move,
     Turn,
@@ -45,7 +47,7 @@ pub(super) enum Kind {
 impl Kind {
     fn busy_key(self) -> &'static str {
         match self {
-            Kind::Trash => "grid.busy_trash",
+            Kind::Trash | Kind::TrashRejected => "grid.busy_trash",
             Kind::Copy => "grid.busy_copy",
             Kind::Move => "grid.busy_move",
             Kind::Turn => "grid.busy_turn",
@@ -90,6 +92,14 @@ impl RustViewApp {
         dir: Option<PathBuf>,
         ctx: &egui::Context,
     ) {
+        if action == GridAction::AlwaysOnTop {
+            self.toggle_always_on_top(ctx);
+            return;
+        }
+        if action == GridAction::PasteClipboard {
+            self.paste_clipboard(ctx);
+            return;
+        }
         if action == GridAction::Search {
             self.search_action();
             return;
@@ -110,12 +120,34 @@ impl RustViewApp {
             self.open_file_dialog();
             return;
         }
+        if action == GridAction::OpenFolder {
+            self.open_folder_dialog();
+            return;
+        }
         if matches!(action, GridAction::Slideshow | GridAction::SlideshowNow) {
             self.slideshow_from_grid(action == GridAction::SlideshowNow, ctx);
             return;
         }
+        if let GridAction::Filter(filter) = action {
+            self.set_filter(filter);
+            return;
+        }
+        if action == GridAction::Compare {
+            self.enter_compare_from_grid();
+            ctx.request_repaint();
+            return;
+        }
+        // Marking has its own rules for what else is running.
+        if let GridAction::Mark(mark) = action {
+            self.mark_action(mark, ctx);
+            return;
+        }
         if self.modal_busy() {
             return; // one job at a time
+        }
+        if action == GridAction::TrashRejected {
+            self.trash_rejected_action(crate::files::purge::Bin::System);
+            return;
         }
         if action == GridAction::Batch {
             self.batch_action();
@@ -143,11 +175,18 @@ impl RustViewApp {
             GridAction::AutoRotate => self.start_batch(Kind::AutoRotate, targets, None),
             GridAction::Batch
             | GridAction::OpenFile
+            | GridAction::OpenFolder
             | GridAction::Screenshot
             | GridAction::Print
             | GridAction::Search
             | GridAction::Slideshow
-            | GridAction::SlideshowNow => {}
+            | GridAction::SlideshowNow
+            | GridAction::AlwaysOnTop
+            | GridAction::PasteClipboard
+            | GridAction::Mark(_)
+            | GridAction::Compare
+            | GridAction::Filter(_)
+            | GridAction::TrashRejected => {}
             GridAction::CopyTo | GridAction::MoveTo => {
                 let moving = action == GridAction::MoveTo;
                 let Some(dir) = dir.or_else(|| self.pick_folder(&first)) else {
@@ -229,6 +268,20 @@ impl RustViewApp {
         dates: Option<DateJob>,
         iptc: Option<IptcJob>,
     ) {
+        self.after_marks(true, move |app| {
+            app.run_batch_thread(kind, targets, dir, op, dates, iptc);
+        });
+    }
+
+    fn run_batch_thread(
+        &mut self,
+        kind: Kind,
+        targets: Vec<PathBuf>,
+        dir: Option<PathBuf>,
+        op: Option<Orientation>,
+        dates: Option<DateJob>,
+        iptc: Option<IptcJob>,
+    ) {
         if self.drawn_is_media() {
             self.video.stop();
         }
@@ -273,6 +326,15 @@ impl RustViewApp {
 
     /// Runs `work` on its own thread as the current batch (progress, Cancel, result).
     pub(super) fn spawn_work(
+        &mut self,
+        kind: Kind,
+        total: usize,
+        work: impl FnOnce(&Progress) -> Done + Send + 'static,
+    ) {
+        self.after_marks(true, move |app| app.run_work_thread(kind, total, work));
+    }
+
+    fn run_work_thread(
         &mut self,
         kind: Kind,
         total: usize,
@@ -398,6 +460,16 @@ impl RustViewApp {
         // Files that left the folder: out of the list, caches, selection.
         if !s.removed.is_empty() {
             let gone: HashSet<PathBuf> = s.removed.iter().cloned().collect();
+            // Moved files take their recent entry along, the trashed ones lose it.
+            let moves = s.moves();
+            self.recent.renamed(&moves);
+            let trashed: Vec<PathBuf> = s
+                .removed
+                .iter()
+                .filter(|p| !moves.iter().any(|(from, _)| from == *p))
+                .cloned()
+                .collect();
+            self.recent.removed(&trashed);
             self.files_removed(&gone);
         }
         let touched: &[PathBuf] = if kind.metadata_only() {
@@ -408,6 +480,7 @@ impl RustViewApp {
         for path in touched {
             crate::grid::store::forget(path);
         }
+        self.marks.forget(&s.changed);
         for path in s.removed.iter().chain(touched) {
             self.cache.remove(path);
             self.files.forget_turn(path);
@@ -432,7 +505,10 @@ impl RustViewApp {
         if let Some(undo) = group {
             self.push_undo(undo);
         }
-        let toast = if s.done == 0 && s.failed > 0 {
+        let nothing_done = s.done == 0 && s.failed > 0;
+        let toast = if nothing_done && kind == Kind::TrashRejected {
+            Toast::error(summary_text(kind, folder_name, s))
+        } else if nothing_done {
             Toast::error(t_args(
                 "files.failed",
                 &[("error", s.first_error.as_deref().unwrap_or("?"))],
@@ -460,6 +536,7 @@ impl RustViewApp {
     pub(super) fn dev_grid_op(&mut self, name: &str, ctx: &egui::Context) -> bool {
         let turn = |o| GridAction::Turn(o);
         let (action, dir) = match name {
+            "grid-compare" => (GridAction::Compare, None),
             "grid-trash" => (GridAction::Trash, None),
             "grid-rotate-r" => (turn(Orientation::Rotate90), None),
             "grid-rotate-l" => (turn(Orientation::Rotate270), None),
@@ -499,7 +576,7 @@ fn demo_progress() -> crate::grid::Progress {
 /// The summary line: what was done, then the exceptions, separated by " · ".
 fn summary_text(kind: Kind, folder: &str, s: &Summary) -> String {
     let key = match kind {
-        Kind::Trash => "grid.trashed",
+        Kind::Trash | Kind::TrashRejected => "grid.trashed",
         Kind::Copy => "grid.copied",
         Kind::Move => "grid.moved",
         Kind::Turn => "grid.turned",
@@ -517,6 +594,7 @@ fn summary_text(kind: Kind, folder: &str, s: &Summary) -> String {
             Kind::AutoRotate => "grid.part_skipped_auto",
             Kind::ExifDate => "exifdate.part_skipped",
             Kind::Iptc => "iptc.part_skipped",
+            Kind::TrashRejected => "marks.part_skipped",
             _ => "grid.part_skipped",
         };
         parts.push(t_count(key, s.skipped, &[]));
@@ -525,7 +603,13 @@ fn summary_text(kind: Kind, folder: &str, s: &Summary) -> String {
         parts.push(t_count("iptc.part_too_long", s.too_long, &[]));
     }
     if s.failed > 0 {
-        parts.push(t_count("grid.part_failed", s.failed, &[]));
+        let error = s.first_error.as_deref().unwrap_or("?");
+        // Here the reason matters: these files were meant to be gone.
+        let key = match kind {
+            Kind::TrashRejected => "marks.part_failed",
+            _ => "grid.part_failed",
+        };
+        parts.push(t_count(key, s.failed, &[("error", error)]));
     }
     if s.cancelled {
         parts.push(t("grid.cancelled"));

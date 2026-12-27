@@ -40,6 +40,12 @@ pub fn is_playable(path: &Path) -> bool {
     matches!(kind(path), Some(Kind::Video | Kind::Audio))
 }
 
+/// The name says it is a file the viewer opens, so it can be opened without asking the
+/// disk first. Anything else may be a folder, which is found out on a background thread.
+pub fn named_like_a_file(path: &Path) -> bool {
+    kind(path).is_some() || crate::decode::exe_icons::is_exe_path(path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

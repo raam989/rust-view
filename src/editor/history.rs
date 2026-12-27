@@ -95,6 +95,12 @@ impl History {
         }
     }
 
+    /// No step of this image is in any file yet (a pasted picture): it counts as changed,
+    /// also after undoing everything, until a save.
+    pub fn mark_never_saved(&mut self) {
+        self.saved = None;
+    }
+
     pub fn pos(&self) -> usize {
         self.pos
     }

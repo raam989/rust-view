@@ -15,15 +15,21 @@
     "continue_hint": "Mit den Pfeiltasten geht es zum nächsten Bild."
   },
   "viewer": {
+    "animation_first_frames": "Animation zu groß: nur die ersten {count} Einzelbilder werden gezeigt",
+    "animation_still": "Animation zu groß: wird nur als Standbild gezeigt",
     "edit_button": "Bearbeiten",
     "edit_button_tip": "Bearbeitungswerkzeuge öffnen (E)",
-    "drop_hint": "Bild hierher ziehen",
+    "drop_hint": "Bild oder Ordner hierher ziehen",
     "position": "{index} / {count}",
     "zoom": "{percent} %",
-    "frame": "Bild {frame} / {count}",
-    "frame_paused": "Bild {frame} / {count} (Pause)"
+    "keep_zoom": "Zoom bleibt",
+    "keep_zoom_tip": "Der Zoom bleibt beim Blättern erhalten. Zum Ausschalten klicken (Z)",
+    "keep_zoom_menu": "Zoom beim Blättern beibehalten"
   },
   "video": {
+    "mute": "Stumm",
+    "volume": "Lautstärke",
+    "seek": "Position",
     "loading": "Der Videoplayer startet…",
     "audio": "Audiodatei",
     "no_mpv": "Videos werden mit mpv abgespielt, das nicht installiert ist.",
@@ -33,6 +39,18 @@
     "open_default": "Mit dem Standardplayer öffnen",
     "failed": "Diese Datei kann nicht abgespielt werden."
   },
+  "playback": {
+    "play": "Wiedergabe (P)",
+    "pause": "Pause (P)",
+    "prev_frame": "Vorheriges Einzelbild (,)",
+    "next_frame": "Nächstes Einzelbild (.)",
+    "speed": "Wiedergabegeschwindigkeit (↑ ↓)",
+    "loop": "Wiederholen",
+    "loop_on": "Wiederholen: ein",
+    "loop_off": "Wiederholen: aus",
+    "speed_video": "Wiedergabegeschwindigkeit",
+    "slider": "Einzelbild"
+  },
   "unit": {
     "kb": "{value} KB",
     "mb": "{value} MB"
@@ -41,6 +59,9 @@
     "decimal_separator": ","
   },
   "files": {
+    "save_frame": "Einzelbild als Bild speichern…",
+    "save_frame_title": "Einzelbild als Bild speichern",
+    "frame_over_source": "Die Animation selbst kann nicht überschrieben werden.",
     "reveal_mac": "Im Finder zeigen",
     "reveal_windows": "Im Explorer zeigen",
     "reveal_linux": "Ordner öffnen",
@@ -92,6 +113,8 @@
     "reencode_hint": "Behält jedes Pixel, etwa in Originalqualität."
   },
   "settings": {
+    "remember_recent": "Zuletzt geöffnete Dateien merken",
+    "remember_recent_hint": "Zuletzt geöffnete Dateien und Ordner werden aufgelistet. Beim Ausschalten wird die Liste gelöscht.",
     "keep_date": "Beim Drehen bleibt das Dateidatum erhalten",
     "title": "Einstellungen",
     "language": "Sprache",
@@ -129,7 +152,11 @@
     "edit_reopen": "Editor nach einem Neustart",
     "edit_reopen_hint": "Wenn du mit geöffnetem Editor beendest, öffnet er sich beim nächsten Start wieder. Beim Blättern bleibt er immer, wie er war.",
     "edit_button": "Bearbeiten-Schaltfläche in der unteren Leiste",
-    "edit_button_hint": "Die untere Leiste ist dann immer sichtbar, rechts mit der Schaltfläche Bearbeiten. Wenn du weißt, dass E den Editor öffnet, kannst du sie ausschalten: Die Leiste blendet sich dann nach kurzer Zeit aus.",
+    "edit_button_hint": "Beim Bewegen der Maus erscheint rechts in der unteren Leiste die Schaltfläche Bearbeiten. Wenn du weißt, dass E den Editor öffnet, kannst du sie ausschalten.",
+    "panel_position": "Werkzeugleiste im Editor",
+    "panel_position_hint": "Links als Spalte oder oben in zwei Zeilen, dann bekommt das Bild die ganze Breite. Die Schaltfläche in der Leiste wechselt ebenfalls.",
+    "panel_left": "Links",
+    "panel_top": "Oben",
     "defaults": "Dateitypen",
     "default_all": "Rust-View ist der Standard-Bildbetrachter.",
     "default_some": "Rust-View öffnet {n} von {total} Bildtypen standardmäßig.",
@@ -157,7 +184,12 @@
     "edit_memory_info": "So viel Speicher nutzt der Editor für Rückgängig-Schritte. Ist er voll, fallen die ältesten Schritte weg.",
     "default_title": "Standard-Bildbetrachter",
     "default_info": "Die angehakten Dateitypen öffnen sich bei Doppelklick im Finder in Rust-View.",
-    "default_note": "macOS fragt bei jedem Typ nach einer Bestätigung."
+    "default_note": "macOS fragt bei jedem Typ nach einer Bestätigung.",
+    "marks": "Markierungen",
+    "mark_in_jpeg": "Markierung in der JPEG-Datei speichern",
+    "mark_in_jpeg_info": "Favoriten- und Löschmarkierungen werden in die JPEG-Datei selbst geschrieben. Ist dies aus, und bei anderen Formaten, entsteht eine kleine .xmp-Datei neben dem Bild.",
+    "mark_advance": "Nach dem Markieren zum nächsten Bild",
+    "mark_advance_info": "Im Betrachter, wenn K oder X eine Markierung setzt. Beim Entfernen wird nicht weitergeblättert."
   },
   "edit": {
     "op_flip": "Spiegeln",
@@ -202,7 +234,7 @@
     "hint_line": "Umschalt: waagerecht, senkrecht oder 45°",
     "hint_shape": "Umschalt: Quadrat, Kreis",
     "hint_text": "Klicke ins Bild, wo der Text hin soll",
-    "hint_region": "Wähle einen Bereich aus, dann Anwenden (↩)",
+    "hint_region": "Auswählen, am runden Griff drehen, dann ↩",
     "hint_clone": "⌥ + Klick: Quelle wählen, dann malen",
     "hint_clone_ready": "Malen: die Quelle wandert mit (⌥ + Klick: neue Quelle)",
     "hint_heal": "Übermale den Fleck: er wird aus der Umgebung gefüllt",
@@ -221,6 +253,9 @@
     "flip_h": "Horizontal spiegeln",
     "flip_v": "Vertikal spiegeln",
     "crop": "Zuschneiden",
+    "more": "Mehr…",
+    "more_commands": "Weitere Befehle",
+    "more_title": "Weitere Optionen",
     "crop_hint": "Rahmen auf das Bild ziehen, dann zuschneiden (Enter)",
     "lossless_crop": "Verlustfreier JPEG-Zuschnitt",
     "lossless_crop_hint": "Die linke obere Ecke des Rahmens rastet am JPEG-Blockraster ein (8 oder 16 px), so wird der Zuschnitt ohne Qualitätsverlust gespeichert.",
@@ -276,6 +311,8 @@
     "sec_options": "Optionen",
     "panel_collapse": "Werkzeugleiste einklappen",
     "panel_expand": "Werkzeugleiste ausklappen",
+    "panel_to_top": "Werkzeugleiste nach oben verschieben",
+    "panel_to_left": "Werkzeugleiste nach links verschieben",
     "region_shape": "Form der Auswahl",
     "shape_rect": "Rechteck",
     "shape_ellipse": "Ellipse (Umschalt: Kreis)",
@@ -316,6 +353,8 @@
     "open_failed": "Das Bild konnte nicht zum Bearbeiten geöffnet werden.",
     "first_frame_only": "Dieses Bild hat mehrere Bilder oder Seiten: Nur das erste wird bearbeitet.",
     "busy_try_again": "Der Editor ist beschäftigt, versuche es gleich noch einmal.",
+    "clipboard_name": "Zwischenablage {date}",
+    "save_first": "Speichere zuerst das Bild.",
     "step_failed": "Ein Schritt ist unerwartet fehlgeschlagen; das Bild ist unverändert.",
     "multi_frame_save_as": "Diese Datei hat mehrere Seiten oder Bilder: Überschreiben würde nur das erste behalten. Stattdessen als neue Datei speichern.",
     "open": "Bearbeiten",
@@ -412,7 +451,8 @@
     "i_caption": "Beschreibung",
     "i_keywords": "Stichwörter",
     "i_byline": "Urheber",
-    "i_copyright": "Copyright"
+    "i_copyright": "Copyright",
+    "mark": "Markierung"
   },
   "exifdate": {
     "menu": "EXIF-Datum ändern…",
@@ -604,6 +644,26 @@
     "hint": "Leertaste: Pause · ←→: weiter · Esc: Beenden",
     "paused": "Pause"
   },
+  "open_folder": {
+    "menu": "Ordner öffnen…",
+    "title": "Ordner öffnen",
+    "listing": "Ordner wird gelesen… (Esc: Abbrechen)",
+    "empty": "In diesem Ordner gibt es nichts anzuzeigen: {name}",
+    "gone": "Nicht gefunden: {name}",
+    "denied": "Keine Berechtigung zum Öffnen: {name}",
+    "package": "Kein Bilderordner: {name}"
+  },
+  "places": {
+    "file_menu": "Ablage",
+    "recent": "Zuletzt geöffnet",
+    "favourites": "Lieblingsordner",
+    "favourite_here": "Diesen Ordner als Lieblingsordner merken",
+    "recent_folders": "Zuletzt geöffnete Ordner",
+    "recent_files": "Zuletzt geöffnete Dateien",
+    "clear": "Liste löschen",
+    "unavailable": "nicht erreichbar",
+    "remove": "Aus den Lieblingsordnern entfernen"
+  },
   "open_file": {
     "menu": "Öffnen…",
     "title": "Öffnen",
@@ -692,7 +752,27 @@
     "videos": "Videos",
     "audio": "Audio"
   },
+  "compare": {
+    "menu": "Mit dem nächsten Bild vergleichen",
+    "leave_menu": "Vergleich schließen",
+    "nothing": "Nichts zum Vergleichen da",
+    "menu_grid": "Vergleichen",
+    "select_two": "Wähle zwei Bilder aus",
+    "failed": "Das andere Bild lässt sich nicht laden",
+    "reduced": "verkleinert",
+    "linked_tip": "Beide Seiten bewegen sich gemeinsam. Klicken, um sie einzeln zu bewegen",
+    "unlinked_tip": "Die Seiten bewegen sich einzeln. Klicken, um sie wieder zu koppeln"
+  },
+  "window": {
+    "menu": "Fenster",
+    "always_on_top": "Immer im Vordergrund"
+  },
+  "clipboard": {
+    "menu": "Bild aus der Zwischenablage öffnen",
+    "no_picture": "Kein Bild in der Zwischenablage"
+  },
   "help": {
+    "places": "Zuletzt geöffnet und Lieblingsordner (Kontextmenü, Startbildschirm; am Mac im Menü Ablage)",
     "title": "Hilfe",
     "search_hint": "Funktionen und Tasten durchsuchen…",
     "nothing": "Nichts gefunden.",
@@ -714,18 +794,25 @@
     "first_last": "Erstes / letztes Bild",
     "zoom": "Vergrößern und verkleinern (das Mausrad kann in den Einstellungen auch blättern)",
     "fit": "An Fenster anpassen ↔ Originalgröße (1:1)",
+    "keep_zoom": "Zoom beim Blättern beibehalten",
+    "compare": "Zwei Bilder nebeneinander vergleichen",
+    "compare_switch": "Vergleich: die aktive Seite wechseln",
+    "compare_link": "Vergleich: der Kettenknopf koppelt oder trennt die beiden Seiten",
     "pan": "Vergrößertes Bild verschieben (auch mit rechter oder mittlerer Taste ziehen)",
     "fullscreen": "Vollbild",
     "esc": "Schließt das oberste Fenster, verlässt das Vollbild, dann die App",
     "info": "Infobereich (EXIF und Dateidaten)",
     "grid": "Miniaturraster ↔ Betrachter",
     "open": "Datei öffnen",
+    "paste": "Bild oder Datei aus der Zwischenablage öffnen (Betrachter, Raster und Editor)",
     "search": "Dateien suchen (Name, Typ, Datum, Größe, Unterordner)",
     "menu": "Kontextmenü (Dateiaktionen, Sortieren, Filter)",
+    "always_on_top": "Immer im Vordergrund (auf dem Mac auch im Menü „Fenster“)",
     "settings": "Einstellungen",
     "help": "Diese Hilfe",
     "pause": "Animation oder Video: Pause / Wiedergabe (bei Videos auch Leertaste)",
     "frame": "Vorheriges / nächstes Einzelbild",
+    "anim_speed": "Animation: schneller / langsamer",
     "seek": "Video: −5 / +5 / −30 / +30 Sekunden springen",
     "volume": "Video: Lautstärke, stumm",
     "rotate": "Rechts / links drehen, horizontal / vertikal spiegeln (nur Ansicht; speichern mit ⌘S)",
@@ -735,7 +822,7 @@
     "move_copy": "In einen Ordner verschieben / kopieren",
     "copy": "Bild / Pfad kopieren",
     "reveal": "Im Finder zeigen",
-    "undo_file": "Letzte Dateiaktion rückgängig machen",
+    "undo_file": "Letzte Dateiaktion oder Markierung rückgängig machen",
     "batch": "Stapelweise konvertieren und umbenennen",
     "print": "Drucken",
     "g_move": "Fokus bewegen",
@@ -743,10 +830,12 @@
     "g_select": "Auswählen: umschalten, Bereich, alle (Ziehen für einen Auswahlrahmen)",
     "g_size": "Miniaturgröße",
     "g_ops": "Papierkorb, verschieben, kopieren, drehen für die ausgewählten Bilder",
+    "g_compare": "Die zwei ausgewählten Bilder (oder das fokussierte und das nächste) vergleichen",
     "edit": "Editor öffnen / schließen",
     "e_undo": "Rückgängig / wiederholen",
     "e_enter": "Zuschneiden, Ausrichten oder Effekt anwenden",
-    "e_esc": "Auswahl aufheben → Werkzeug schließen → Editor schließen",
+    "e_panel": "Die Leiste kann links oder oben liegen (Umschalttaste der Leiste oder Einstellungen). Oben steht, was nicht passt, unter „Mehr…“ (Werkzeugoptionen) und „⋯“ (Befehle).",
+    "e_esc": "„Mehr…“-Fenster schließen → Auswahl aufheben → Werkzeug schließen → Editor schließen",
     "e_grid": "Hilfsraster an/aus (3, 4, 6 oder 8 Teile)",
     "e_gray": "Graustufen",
     "e_auto": "Automatische Tonwerte",
@@ -759,6 +848,47 @@
     "viewer_only": "Funktioniert nur bei geschlossenem Editor",
     "slideshow": "Diashow (mit Optionen / sofort)",
     "s_keys": "Während der Diashow: Pause, Schritt, Stopp",
-    "screenshot": "Bildschirmfoto"
+    "screenshot": "Bildschirmfoto",
+    "mark": "Favorit / zum Löschen vormerken (nochmal: entfernen). Im Raster: die ausgewählten Dateien.",
+    "filter": "Anzeigen: nur Favoriten, nur zum Löschen vorgemerkte oder nur unmarkierte Bilder; das Blättern folgt dem Filter."
+  },
+  "marks": {
+    "failed_one": "Die Markierung konnte nicht gespeichert werden: {error}",
+    "failed_other": "{count} Markierungen konnten nicht gespeichert werden. Erster Fehler: {error}",
+    "wait": "Markierungen werden gespeichert…",
+    "busy": "Ein anderer Vorgang läuft, Markieren ist gerade nicht möglich.",
+    "menu_favourite": "Favorit",
+    "menu_rejected": "Zum Löschen vorgemerkt",
+    "favourite": "Favorit",
+    "rejected": "Zum Löschen vorgemerkt",
+    "set_favourite_one": "{count} Datei als Favorit markiert",
+    "set_favourite_other": "{count} Dateien als Favoriten markiert",
+    "set_rejected_one": "{count} Datei zum Löschen vorgemerkt",
+    "set_rejected_other": "{count} Dateien zum Löschen vorgemerkt",
+    "cleared_one": "Markierung von {count} Datei entfernt",
+    "cleared_other": "Markierung von {count} Dateien entfernt",
+    "trash_rejected": "Zum Löschen markierte in den Papierkorb…",
+    "purge_title_one": "{count} zum Löschen markierte Datei in den Papierkorb verschieben?",
+    "purge_title_other": "{count} zum Löschen markierte Dateien in den Papierkorb verschieben?",
+    "purge_text": "Die zugehörigen .xmp-Dateien werden mit verschoben.",
+    "purge_undo": "Das kann rückgängig gemacht werden.",
+    "purge_no_undo": "In der App kann das nicht rückgängig gemacht werden; die Dateien lassen sich aus dem Papierkorb des Systems wiederherstellen.",
+    "purge_reading": "Markierungen werden gelesen…",
+    "purge_none": "Kein Bild ist zum Löschen markiert.",
+    "purge_changed": "Der Ordner hat sich geändert, nichts wurde verschoben.",
+    "part_skipped_one": "{count} übersprungen (nicht mehr markiert oder geändert)",
+    "part_skipped_other": "{count} übersprungen (nicht mehr markiert oder geändert)",
+    "part_failed_one": "{count} fehlgeschlagen: {error}",
+    "part_failed_other": "{count} fehlgeschlagen, erster Fehler: {error}"
+  },
+  "filter": {
+    "all": "Kein Filter",
+    "favourites": "Nur Favoriten",
+    "rejected": "Nur zum Löschen vorgemerkte",
+    "unmarked": "Nur unmarkierte",
+    "none": "Kein solches Bild in diesem Ordner",
+    "off": "Filter ausschalten",
+    "off_tip": "Filter ausschalten",
+    "reading": "Markierungen werden gelesen…"
   }
 }

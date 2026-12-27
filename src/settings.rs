@@ -25,6 +25,26 @@ pub enum Background {
     White,
 }
 
+/// Where the editor's tool panel sits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum PanelPosition {
+    #[default]
+    Left,
+    /// Two rows across the top of the window.
+    Top,
+}
+
+impl PanelPosition {
+    /// The position the panel switch button moves to.
+    pub fn other(self) -> Self {
+        match self {
+            Self::Left => Self::Top,
+            Self::Top => Self::Left,
+        }
+    }
+}
+
 /// Paging order of the folder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -75,6 +95,10 @@ pub struct Settings {
     pub last_target_dir: Option<PathBuf>,
     /// Lossless rotation keeps the file's modification date.
     pub keep_date_on_rotate: bool,
+    /// Favourite / rejected marks go into JPEG files (else into a `.xmp` file next to them).
+    pub mark_in_jpeg: bool,
+    /// The viewer steps to the next file after a mark was put on.
+    pub mark_advance: bool,
     /// Editing IPTC keeps the file's modification date (M8.5).
     pub iptc_keep_date: bool,
     /// ⌘S asks before overwriting the original (until "don't ask again").
@@ -111,6 +135,8 @@ pub struct Settings {
     pub info_panel: bool,
     /// Width of the info panel, in points.
     pub info_width: f32,
+    /// The editor's tool panel is on the left or across the top.
+    pub edit_panel_position: PanelPosition,
     /// Width of the editor's left panel, in points (M8.7).
     pub edit_panel_width: f32,
     /// The editor panel is collapsed to the strip of tool icons.
@@ -125,6 +151,10 @@ pub struct Settings {
     /// File type → the app that opened it before Rust-View was made its default, so unticking
     /// the type in the File types window gives it back.
     pub earlier_apps: std::collections::BTreeMap<String, String>,
+    /// Recently opened files and folders are kept (in `recent.json`, not here).
+    pub remember_recent: bool,
+    /// Folders the user marked as favourite, in the order they were added.
+    pub favourite_folders: Vec<PathBuf>,
     /// A developer run (`--bench`, `--screenshot`): `save` never writes the user's file.
     #[serde(skip)]
     read_only: bool,
@@ -151,6 +181,8 @@ impl Default for Settings {
             last_target_dir: None,
             keep_date_on_rotate: true,
             iptc_keep_date: true,
+            mark_in_jpeg: true,
+            mark_advance: false,
             confirm_overwrite: true,
             save_backup: true,
             keep_exif: true,
@@ -168,12 +200,15 @@ impl Default for Settings {
             thumb_cache_mb: 500,
             info_panel: false,
             info_width: 300.0,
+            edit_panel_position: PanelPosition::Left,
             edit_panel_width: 240.0,
             edit_panel_collapsed: false,
             edit_reopen: true,
             edit_button: true,
             edit_open: false,
             earlier_apps: Default::default(),
+            remember_recent: true,
+            favourite_folders: Vec::new(),
             read_only: false,
             newer_file: false,
         }
@@ -197,8 +232,19 @@ struct Parsed {
 impl Settings {
     /// Reads the settings; a missing or broken file gives the defaults (never fails).
     /// `read_only` (developer runs): `save` will not write, and nothing is copied either.
+    #[cfg_attr(test, allow(dead_code))]
     pub fn load(read_only: bool) -> Self {
         Self::load_from(path().as_deref(), read_only)
+    }
+
+    /// The defaults, in English and never written: what tests of the app run with.
+    #[cfg(test)]
+    pub fn for_tests() -> Self {
+        Self {
+            language: "en".into(),
+            read_only: true,
+            ..Self::default()
+        }
     }
 
     fn load_from(path: Option<&Path>, read_only: bool) -> Self {
@@ -277,11 +323,18 @@ impl Settings {
         }
     }
 
+    /// A developer run or a test: nothing of the user's is written.
+    pub fn read_only(&self) -> bool {
+        self.read_only
+    }
+
     /// Brings the values into the ranges of the settings window and the tools.
     fn sanitize(&mut self) {
         self.draw = std::mem::take(&mut self.draw).sanitized();
         self.effects = std::mem::take(&mut self.effects).sanitized();
         self.batch = std::mem::take(&mut self.batch).sanitized();
+        let mut seen = std::collections::HashSet::new();
+        self.favourite_folders.retain(|p| seen.insert(p.clone()));
         self.grid_tile = crate::grid::layout::clamp_tile(self.grid_tile);
         self.info_width = self.info_width.clamp(220.0, 600.0);
         self.edit_panel_width = self.edit_panel_width.clamp(200.0, 360.0);
@@ -400,6 +453,32 @@ mod tests {
         assert!(!s.wrap);
         s.save_to(&path);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+    }
+
+    #[test]
+    fn panel_position_defaults_to_left_and_a_bad_value_loses_nothing_else() {
+        let missing: Settings = serde_json::from_str(r#"{"version": 1}"#).unwrap();
+        assert_eq!(missing.edit_panel_position, PanelPosition::Left);
+
+        let path = temp_file("settings-panel");
+        std::fs::write(
+            &path,
+            r#"{"edit_panel_position": "bottom", "wrap": false, "edit_panel_width": 300.0, "edit_panel_collapsed": true}"#,
+        )
+        .unwrap();
+        let s = Settings::load_from(Some(&path), false);
+        assert_eq!(s.edit_panel_position, PanelPosition::Left);
+        assert!(!s.wrap && s.edit_panel_collapsed);
+        assert_eq!(s.edit_panel_width, 300.0);
+
+        std::fs::write(&path, r#"{"edit_panel_position": "top"}"#).unwrap();
+        let mut s = Settings::load_from(Some(&path), false);
+        assert_eq!(s.edit_panel_position, PanelPosition::Top);
+        s.wrap = false;
+        s.save_to(&path);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains(r#""edit_panel_position": "top""#), "{text}");
+        assert_eq!(Settings::load_from(Some(&path), false), s);
     }
 
     #[test]

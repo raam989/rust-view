@@ -7,7 +7,11 @@ pub use macos::install_open_handler;
 #[cfg(target_os = "macos")]
 mod macos_capture;
 #[cfg(target_os = "macos")]
+mod macos_clipboard;
+#[cfg(target_os = "macos")]
 mod macos_default;
+#[cfg(target_os = "macos")]
+mod macos_file_menu;
 #[cfg(target_os = "macos")]
 mod macos_files;
 #[cfg(target_os = "macos")]
@@ -118,6 +122,62 @@ pub struct AppMenuTexts {
     /// The Help menu's title and its one item ("Rust-View Help  ⌘?").
     pub help_menu: String,
     pub help: String,
+    /// The Window menu's title and its one item ("Always on top").
+    pub window_menu: String,
+    pub always_on_top: String,
+}
+
+/// The system has a menu bar with a File menu of ours (macOS; not in tests).
+pub fn has_file_menu() -> bool {
+    cfg!(target_os = "macos") && !cfg!(test)
+}
+
+/// Builds the File menu (after the application menu) from `items`. Main thread, after
+/// `localize_app_menu`. Only macOS has one.
+#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+pub fn set_file_menu(title: &str, items: &[crate::places::MenuItem]) {
+    #[cfg(target_os = "macos")]
+    macos_file_menu::set(title, items);
+}
+
+/// What was chosen in the File menu, once.
+pub fn take_file_menu_command() -> Option<crate::places::Command> {
+    #[cfg(target_os = "macos")]
+    return macos_file_menu::take_command();
+    #[cfg(not(target_os = "macos"))]
+    None
+}
+
+/// True once after the File menu was opened.
+pub fn take_file_menu_opened() -> bool {
+    #[cfg(target_os = "macos")]
+    return macos_file_menu::take_opened();
+    #[cfg(not(target_os = "macos"))]
+    false
+}
+
+/// Developer check: the File menu as the system holds it, one line per item.
+#[cfg(feature = "dev-tools")]
+pub fn dump_file_menu() -> String {
+    #[cfg(target_os = "macos")]
+    return macos_file_menu::dump();
+    #[cfg(not(target_os = "macos"))]
+    String::new()
+}
+
+/// Developer check: tells the app the File menu is opening, as the system does.
+#[cfg(feature = "dev-tools")]
+pub fn open_file_menu_check() {
+    #[cfg(target_os = "macos")]
+    macos_file_menu::open_check();
+}
+
+/// Developer check: chooses a line of the File menu (indices, submenu by submenu).
+#[cfg(feature = "dev-tools")]
+#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+pub fn pick_file_menu(line: &[usize]) {
+    #[cfg(target_os = "macos")]
+    macos_file_menu::pick(line);
 }
 
 /// Puts the application menu (About, Hide, Quit) into the app's language and hooks up the
@@ -126,6 +186,28 @@ pub struct AppMenuTexts {
 pub fn localize_app_menu(texts: &AppMenuTexts) {
     #[cfg(target_os = "macos")]
     macos_menu::localize_app_menu(texts);
+}
+
+/// Seconds until a held key starts repeating (the system's setting; 0 if not known).
+pub fn key_repeat_delay() -> f64 {
+    #[cfg(target_os = "macos")]
+    return macos::key_repeat_delay();
+    #[cfg(not(target_os = "macos"))]
+    0.0
+}
+
+/// Keeps the macOS menu bar (and Dock) away while the window is full screen, and gives them
+/// back afterwards. Called every frame; it only acts when something has to change. True: the
+/// window is still on its way in or out, call again soon.
+#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+pub fn sync_menu_bar(fullscreen: bool) -> bool {
+    if cfg!(test) {
+        return false;
+    }
+    #[cfg(target_os = "macos")]
+    return macos_menu::sync_menu_bar(fullscreen);
+    #[cfg(not(target_os = "macos"))]
+    false
 }
 
 /// True once after the user chose "About Rust-View" in the application menu (macOS).
@@ -142,6 +224,21 @@ pub fn take_help_request() -> bool {
     return macos_menu::take_help_request();
     #[cfg(not(target_os = "macos"))]
     false
+}
+
+/// True once after the user chose "Always on top" in the Window menu (macOS).
+pub fn take_always_on_top_request() -> bool {
+    #[cfg(target_os = "macos")]
+    return macos_menu::take_always_on_top_request();
+    #[cfg(not(target_os = "macos"))]
+    false
+}
+
+/// Shows the state of "Always on top" as a check mark in the Window menu (macOS). Main thread.
+#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+pub fn set_always_on_top_check(on: bool) {
+    #[cfg(target_os = "macos")]
+    macos_menu::set_always_on_top_check(on);
 }
 
 /// True once after the user chose "Settings…" in the application menu (macOS).
@@ -230,6 +327,22 @@ pub fn copy_attributes(from: &std::path::Path, to: &std::path::Path) -> std::io:
     }
 }
 
+/// True if the content of `path` is only in the cloud (iCloud "optimise storage"): reading
+/// it would download it. Follows symlinks; false if there is no such file.
+pub fn is_dataless(path: &std::path::Path) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::macos::fs::MetadataExt;
+        const SF_DATALESS: u32 = 0x4000_0000;
+        std::fs::metadata(path).is_ok_and(|m| m.st_flags() & SF_DATALESS != 0)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = path;
+        false
+    }
+}
+
 /// Moves `path` to the Trash / Recycle Bin. Returns where it went if it can be put back
 /// from there (macOS), None if not (undo is then not offered).
 pub fn trash(path: &std::path::Path) -> std::io::Result<Option<PathBuf>> {
@@ -239,6 +352,12 @@ pub fn trash(path: &std::path::Path) -> std::io::Result<Option<PathBuf>> {
     trash::delete(path)
         .map(|()| None)
         .map_err(|e| std::io::Error::other(e.to_string()))
+}
+
+/// Whether a trashed file can be put back from within the app (`trash` then says where
+/// it went).
+pub fn trash_can_undo() -> bool {
+    cfg!(target_os = "macos")
 }
 
 /// Shows `path` selected in the file manager (Finder, Explorer; on Linux its folder).
@@ -275,6 +394,25 @@ pub fn reveal_key() -> &'static str {
     } else {
         "files.reveal_linux"
     }
+}
+
+/// What the clipboard holds, as far as the app can open it.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClipboardContent {
+    /// A copied file the app can open (image, video, audio, EXE / DLL / ICL).
+    File(std::path::PathBuf),
+    /// Picture data, still encoded (PNG or TIFF) with its colour profile.
+    Image(Vec<u8>),
+    Nothing,
+}
+
+/// Reads the system clipboard. Main thread only. Not yet on Windows and Linux.
+pub fn clipboard_content() -> ClipboardContent {
+    #[cfg(target_os = "macos")]
+    return macos_clipboard::content();
+    #[cfg(not(target_os = "macos"))]
+    ClipboardContent::Nothing
 }
 
 /// True if both paths are the same file on disk (e.g. "a.jpg" and "A.jpg" on a
@@ -489,6 +627,11 @@ impl AwakeGuard {
     }
 }
 
+/// Opening the picture on the clipboard (⌘V) works on this system.
+pub fn clipboard_available() -> bool {
+    cfg!(target_os = "macos")
+}
+
 /// Screenshots (C) are available on this system.
 pub fn capture_available() -> bool {
     cfg!(target_os = "macos")
@@ -579,4 +722,33 @@ pub fn print_image(
         let _ = (png, size, dpi, options, save_to);
         Err("printing is not available here".into())
     }
+}
+
+/// The volume a path is on, by its text alone: `/Volumes/NAME` on macOS, the drive on
+/// Windows, otherwise the system disk. The disk is not asked (it may hang).
+pub fn volume_of(path: &std::path::Path) -> PathBuf {
+    use std::path::Component;
+    let mut parts = path.components();
+    match parts.next() {
+        Some(Component::Prefix(prefix)) => PathBuf::from(prefix.as_os_str()),
+        Some(Component::RootDir) if cfg!(target_os = "macos") => {
+            match (parts.next(), parts.next()) {
+                (Some(Component::Normal(v)), Some(name)) if v == "Volumes" => {
+                    std::path::Path::new("/Volumes").join(name)
+                }
+                _ => PathBuf::from("/"),
+            }
+        }
+        _ => PathBuf::from("/"),
+    }
+}
+
+/// A folder the system shows as one file (an app, a photo library): not a folder of
+/// pictures. Asks the system, so call it from a background thread.
+#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+pub fn is_package(path: &std::path::Path) -> bool {
+    #[cfg(target_os = "macos")]
+    return macos_files::is_package(path);
+    #[cfg(not(target_os = "macos"))]
+    false
 }

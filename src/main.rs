@@ -16,11 +16,15 @@ mod grid;
 mod i18n;
 mod loader;
 mod logging;
+mod marks;
 mod media;
 mod meta;
 mod open_queue;
+mod places;
 mod platform;
 mod print;
+mod reach;
+mod recent;
 mod search;
 mod settings;
 mod slideshow;
@@ -94,8 +98,9 @@ fn main() -> eframe::Result {
     let mut video = video::Video::default();
     match &first {
         Some(path) if media::is_playable(path) => video.play(path),
-        Some(path) => loader.request(path.clone()),
-        None => {}
+        // Anything else may be a folder: the app finds out in the background.
+        Some(path) if media::named_like_a_file(path) => loader.request(path.clone()),
+        _ => {}
     }
 
     let options = eframe::NativeOptions {

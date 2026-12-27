@@ -5,15 +5,16 @@
 
 pub mod crop;
 pub mod draw_tool;
-pub mod effect_panel;
 pub mod effect_tool;
 pub mod effects;
 pub mod eyedropper;
 pub mod history;
+pub mod icons;
 pub mod ops;
 pub mod overlay;
 pub mod paint;
 pub mod pixels;
+pub mod region;
 mod resample;
 pub mod retouch;
 pub mod save;
@@ -21,14 +22,15 @@ pub mod text;
 pub mod toolbar;
 
 use std::collections::VecDeque;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use eframe::egui;
 
-use crate::decode::Orientation;
+use crate::decode::{DecodedImage, Orientation};
 use crate::files::lossless;
+use crate::i18n::t_args;
 use crate::loader::Prepared;
 use crate::viewer::ShownImage;
 use crate::viewer::tiles::{self, MAX_TILE_SIDE};
@@ -116,8 +118,17 @@ pub enum Event {
     FirstFrameOnly,
 }
 
+/// Where the edited picture comes from.
+enum Origin {
+    File(PathBuf),
+    /// Pasted from the clipboard: in no file until the first save. `date`: when.
+    Pasted {
+        date: String,
+    },
+}
+
 pub struct Editor {
-    pub path: PathBuf,
+    origin: Origin,
     /// Format name of the opened file.
     pub format: &'static str,
     /// The original file content if it is a JPEG (lossless saving, EXIF).
@@ -140,14 +151,30 @@ pub struct Editor {
     pub draw: draw_tool::DrawState,
     /// The preview of the active effect tool.
     pub effect: effect_tool::EffectState,
+    /// The More window of the top panel is open for this tool.
+    pub more: Option<Tool>,
     /// Counts the image changes (a new step, undo, redo): a preview made from an older
     /// image is stale.
     revision: u64,
     /// Turn to apply right after opening (the viewer's R / L / H / V).
     pending_turn: Option<Orientation>,
     budget: usize,
-    /// Lossless crop grid, cached per history step.
-    grid_cache: Option<(usize, bool, Option<Grid>)>,
+    /// Lossless crop grid, cached per `revision` (a step number can come to mean another
+    /// step after an undo).
+    grid_cache: Option<(u64, bool, Option<Grid>)>,
+}
+
+/// A decoded picture, prepared for the editor (on the background thread).
+fn opened(decoded: DecodedImage, original: Option<Vec<u8>>, multi_frame: bool) -> Opened {
+    let pixels = Pixels::from_decoded(&decoded.image, decoded.orientation);
+    Opened {
+        prepared: prepare(&pixels, decoded.format),
+        pixels,
+        original,
+        format: decoded.format,
+        multi_frame,
+        high_depth: decoded.high_depth,
+    }
 }
 
 /// Pixels → textures (tiles), off the UI thread.
@@ -169,29 +196,41 @@ impl Editor {
     /// Starts loading `path` at full resolution. `turn`: the on-screen turn of the viewer,
     /// applied as the first (undoable) step.
     pub fn open(path: PathBuf, turn: Option<Orientation>, budget: usize) -> Self {
-        let (tx, rx) = channel();
         let p = path.clone();
+        Self::start(Origin::File(path), turn, budget, move || {
+            let decoded = crate::decode::decode(&p, None).map_err(|e| e.code().to_owned())?;
+            let original = (decoded.format == "JPEG")
+                .then(|| std::fs::read(&p).ok())
+                .flatten();
+            let multi_frame = crate::decode::animation::is_multi_frame(&decoded, &p);
+            Ok(opened(decoded, original, multi_frame))
+        })
+    }
+
+    /// Starts loading a picture that is only in memory (`bytes`: PNG, TIFF...). It has no
+    /// file and counts as unsaved until it is saved. `date` goes into its name.
+    pub fn paste(bytes: Arc<Vec<u8>>, date: String, budget: usize) -> Self {
+        Self::start(Origin::Pasted { date }, None, budget, move || {
+            let bytes = Arc::try_unwrap(bytes).unwrap_or_else(|shared| (*shared).clone());
+            let decoded =
+                crate::decode::decode_bytes(bytes, None).map_err(|e| e.code().to_owned())?;
+            Ok(opened(decoded, None, false))
+        })
+    }
+
+    fn start(
+        origin: Origin,
+        turn: Option<Orientation>,
+        budget: usize,
+        load: impl FnOnce() -> Result<Opened, String> + Send + 'static,
+    ) -> Self {
+        let (tx, rx) = channel();
         std::thread::spawn(move || {
-            let result = (|| {
-                let decoded = crate::decode::decode(&p, None).map_err(|e| e.code().to_owned())?;
-                let pixels = Pixels::from_decoded(&decoded.image, decoded.orientation);
-                let original = (decoded.format == "JPEG")
-                    .then(|| std::fs::read(&p).ok())
-                    .flatten();
-                Ok(Opened {
-                    prepared: prepare(&pixels, decoded.format),
-                    pixels,
-                    original,
-                    format: decoded.format,
-                    multi_frame: crate::decode::animation::is_multi_frame(&decoded, &p),
-                    high_depth: decoded.high_depth,
-                })
-            })();
-            let _ = tx.send(JobDone::Opened(result));
+            let _ = tx.send(JobDone::Opened(load()));
             crate::wake::wake();
         });
         Self {
-            path,
+            origin,
             format: "",
             original: None,
             high_depth: false,
@@ -205,11 +244,38 @@ impl Editor {
             queued: VecDeque::new(),
             draw: draw_tool::DrawState::default(),
             effect: effect_tool::EffectState::default(),
+            more: None,
             revision: 0,
             pending_turn: turn.filter(|t| *t != Orientation::Normal),
             budget,
             grid_cache: None,
         }
+    }
+
+    /// The file being edited; None for a pasted picture that is not saved yet.
+    pub fn file(&self) -> Option<&Path> {
+        match &self.origin {
+            Origin::File(path) => Some(path),
+            Origin::Pasted { .. } => None,
+        }
+    }
+
+    /// A pasted picture that has no file yet.
+    pub fn is_unsaved_new(&self) -> bool {
+        matches!(self.origin, Origin::Pasted { .. })
+    }
+
+    /// The file name, or "Clipboard {date}" in the current language.
+    pub fn display_name(&self) -> String {
+        match &self.origin {
+            Origin::File(path) => crate::files::name_of(path),
+            Origin::Pasted { date } => t_args("edit.clipboard_name", &[("date", date)]),
+        }
+    }
+
+    /// A save wrote the picture to `path`: from now on that is its file.
+    pub fn saved_to(&mut self, path: PathBuf) {
+        self.origin = Origin::File(path);
     }
 
     pub fn revision(&self) -> u64 {
@@ -341,7 +407,11 @@ impl Editor {
                 self.original = o.original.map(Arc::new);
                 self.revision += 1;
                 self.shown = Some(ShownImage::upload(ctx, &self.edit_name(), o.prepared));
-                self.history = Some(History::new(o.pixels, self.budget));
+                let mut history = History::new(o.pixels, self.budget);
+                if self.is_unsaved_new() {
+                    history.mark_never_saved();
+                }
+                self.history = Some(history);
                 if let Some(turn) = self.pending_turn.take() {
                     self.apply(Op::Turn(turn));
                 }
@@ -378,7 +448,8 @@ impl Editor {
     }
 
     fn edit_name(&self) -> PathBuf {
-        let mut name = self.path.clone().into_os_string();
+        let path = self.file().unwrap_or(Path::new("clipboard"));
+        let mut name = path.as_os_str().to_owned();
         name.push("#edit");
         name.into()
     }
@@ -492,15 +563,15 @@ impl Editor {
 
     /// The grid the crop snaps to for a lossless JPEG crop (None: free cropping).
     pub fn crop_grid(&mut self, wanted: bool) -> Option<Grid> {
-        let pos = self.history.as_ref()?.pos();
-        if let Some((p, w, g)) = self.grid_cache
-            && p == pos
+        self.history.as_ref()?;
+        if let Some((r, w, g)) = self.grid_cache
+            && r == self.revision
             && w == wanted
         {
             return g;
         }
         let g = wanted.then(|| self.compute_grid()).flatten();
-        self.grid_cache = Some((pos, wanted, g));
+        self.grid_cache = Some((self.revision, wanted, g));
         g
     }
 
@@ -581,6 +652,73 @@ mod tests {
         let (tx, rx) = channel();
         ed.job = Job::Step { op, rx };
         tx
+    }
+
+    #[test]
+    fn the_crop_grid_follows_another_step_in_the_place_of_an_undone_one() {
+        let file = crate::files::tests::test_dir("editor-grid").join("a.jpg");
+        let pixels = pixels::tests::numbered(64, 48);
+        let jpeg = save::encode(&pixels, save::Format::Jpeg, 90, None, None).unwrap();
+        std::fs::write(&file, jpeg).unwrap();
+        let ctx = egui::Context::default();
+        let mut ed = Editor::open(file, None, 64 << 20);
+        settle(&mut ed, &ctx);
+        ed.apply(Op::Turn(Orientation::Rotate90));
+        settle(&mut ed, &ctx);
+        assert!(ed.crop_grid(true).is_some());
+        ed.undo();
+        settle(&mut ed, &ctx);
+        // A painted picture is encoded again anyway: nothing to snap to.
+        ed.apply(paint());
+        settle(&mut ed, &ctx);
+        assert!(ed.crop_grid(true).is_none());
+    }
+
+    fn png_bytes() -> Arc<Vec<u8>> {
+        let mut out = std::io::Cursor::new(Vec::new());
+        image::RgbaImage::from_pixel(8, 6, image::Rgba([10, 20, 30, 255]))
+            .write_to(&mut out, image::ImageFormat::Png)
+            .unwrap();
+        Arc::new(out.into_inner())
+    }
+
+    #[test]
+    fn a_pasted_picture_is_unsaved_until_it_is_saved() {
+        let ctx = egui::Context::default();
+        let bytes = png_bytes();
+        let mut ed = Editor::paste(Arc::clone(&bytes), "2026-12-27 14-03-09".into(), 64 << 20);
+        settle(&mut ed, &ctx);
+        assert!(ed.ready() && ed.is_unsaved_new() && ed.dirty());
+        assert!(ed.file().is_none() && ed.original.is_none() && !ed.multi_frame);
+        crate::i18n::test_language::set("hu");
+        assert_eq!(ed.display_name(), "Vágólap 2026-12-27 14-03-09");
+        // Also after undoing everything.
+        ed.apply(Op::Turn(Orientation::Rotate90));
+        settle(&mut ed, &ctx);
+        ed.undo();
+        assert!(ed.dirty(), "while the undo runs");
+        settle(&mut ed, &ctx);
+        assert_eq!(ed.history().unwrap().pos(), 0);
+        assert!(ed.dirty());
+        // A failed (or cancelled) save keeps it that way.
+        ed.begin_save().unwrap();
+        ed.finish_save(false);
+        assert!(ed.dirty() && ed.is_unsaved_new());
+        ed.begin_save().unwrap();
+        ed.finish_save(true);
+        ed.saved_to(PathBuf::from("/x/a.png"));
+        assert!(!ed.dirty() && !ed.is_unsaved_new());
+        assert_eq!(ed.file(), Some(Path::new("/x/a.png")));
+        assert_eq!(ed.display_name(), "a.png");
+    }
+
+    #[test]
+    fn pasted_data_that_cannot_be_decoded_reports_the_failure() {
+        let ctx = egui::Context::default();
+        let mut ed = Editor::paste(Arc::new(b"no picture".to_vec()), String::new(), 64 << 20);
+        let events = settle(&mut ed, &ctx);
+        assert!(matches!(events.as_slice(), [Event::OpenFailed(_)]));
+        assert!(!ed.ready() && !ed.dirty());
     }
 
     #[test]

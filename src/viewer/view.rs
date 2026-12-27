@@ -9,7 +9,7 @@ use eframe::egui::{Pos2, Rect, Vec2};
 /// The largest zoom (physical pixels per image pixel); SVG full renders need no more detail.
 pub const MAX_PHYSICAL_ZOOM: f32 = 32.0;
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct View {
     /// Fit mode follows the window size; any zoom or pan leaves it.
     pub fit: bool,
@@ -36,24 +36,27 @@ pub struct Frame {
     pub pixels_per_point: f32,
     /// Fitting may enlarge (videos fill the window, small images stay 1:1).
     pub enlarge: bool,
+    /// Without `enlarge`, the largest fitted zoom in physical pixels per image pixel:
+    /// 1.0, or more for the smaller of two compared pictures (see `linked::matched`).
+    pub fit_limit: f32,
 }
 
 impl Frame {
-    /// Large images shrink to the area, small ones stay at 1:1 (unless `enlarge`).
+    /// Large images shrink to the area, small ones stop at `fit_limit` (unless `enlarge`).
     pub fn fit_scale(&self) -> f32 {
         let fit = (self.area.width() / self.image.x).min(self.area.height() / self.image.y);
         if self.enlarge {
             fit
         } else {
-            fit.min(1.0 / self.pixels_per_point)
+            fit.min(self.fit_limit / self.pixels_per_point)
         }
     }
 
-    fn min_scale(&self) -> f32 {
+    pub fn min_scale(&self) -> f32 {
         (64.0 / self.image.x.max(self.image.y)).min(self.fit_scale())
     }
 
-    fn max_scale(&self) -> f32 {
+    pub fn max_scale(&self) -> f32 {
         MAX_PHYSICAL_ZOOM / self.pixels_per_point
     }
 }
@@ -61,6 +64,27 @@ impl Frame {
 impl View {
     pub fn scale(&self, f: &Frame) -> f32 {
         if self.fit { f.fit_scale() } else { self.scale }
+    }
+
+    /// A zoomed view with the image point `centre` (0..1 on both axes) in the middle of the
+    /// area, as far as the image edges allow. `scale` is kept within the zoom limits.
+    pub fn at(centre: Vec2, scale: f32, f: &Frame) -> Self {
+        let scale = scale.clamp(f.min_scale(), f.max_scale());
+        let mut view = Self {
+            fit: false,
+            scale,
+            offset: (Vec2::splat(0.5) - centre) * f.image * scale,
+        };
+        view.clamp(f);
+        view
+    }
+
+    /// The image point in the middle of the area, 0..1 on both axes.
+    pub fn centre(&self, f: &Frame) -> Vec2 {
+        if self.fit {
+            return Vec2::splat(0.5);
+        }
+        Vec2::splat(0.5) - self.offset / (f.image * self.scale)
     }
 
     /// Zoom in percent of physical pixels (100 = 1:1).
@@ -127,6 +151,14 @@ impl View {
         self.clamp(f);
     }
 
+    /// After the area changed (the tool panel moved): a zoomed image gives up no more of
+    /// the area than panning would allow.
+    pub fn keep_inside(&mut self, f: &Frame) {
+        if !self.fit {
+            self.clamp(f);
+        }
+    }
+
     /// Keeps the image edges from moving inside the area; centers sides that fit.
     fn clamp(&mut self, f: &Frame) {
         let size = f.image * self.scale;
@@ -150,6 +182,7 @@ mod tests {
             image: Vec2::new(4000.0, 2000.0),
             pixels_per_point: 2.0,
             enlarge: false,
+            fit_limit: 1.0,
         }
     }
 

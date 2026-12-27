@@ -102,6 +102,7 @@ impl RustViewApp {
         let mut in_folder = false;
         for out in &s.outputs {
             crate::grid::store::forget(out);
+            self.marks.forget([out]);
             self.cache.remove(out);
             if let Some(g) = self.grid.as_mut() {
                 g.invalidate(out);

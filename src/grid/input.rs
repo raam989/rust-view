@@ -4,6 +4,7 @@ use eframe::egui::{self, Event, Key};
 
 use super::layout::Move;
 use crate::decode::Orientation;
+use crate::marks::Mark;
 
 /// What the user asks to do with the selected files (or the focused one).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -28,6 +29,7 @@ pub enum GridAction {
     Search,
     /// ⌘O: the Open dialog.
     OpenFile,
+    OpenFolder,
     /// C: the screenshot window.
     Screenshot,
     /// ⌘P: print the focused picture.
@@ -37,6 +39,18 @@ pub enum GridAction {
     SlideshowNow,
     /// Turns JPEGs upright by their EXIF orientation (on disk, lossless).
     AutoRotate,
+    /// Keep the window above the others, on / off.
+    AlwaysOnTop,
+    /// ⌘V: open the picture (or file) on the clipboard.
+    PasteClipboard,
+    /// Show all pictures, or only the ones with a certain mark.
+    Filter(crate::folder::Filter),
+    /// K / X: favourite / rejected, on or off.
+    Mark(Mark),
+    /// D: two pictures side by side.
+    Compare,
+    /// Menu: move the pictures marked for the Trash there.
+    TrashRejected,
 }
 
 /// Something the grid must do.
@@ -81,7 +95,7 @@ pub fn read(ctx: &egui::Context, keyboard: bool) -> Vec<Command> {
                     ..
                 } => {
                     if key == Key::Escape {
-                        if crate::viewer::input::esc_counts(repeat, i.time) {
+                        if crate::viewer::input::press_counts(key, repeat, i.time) {
                             out.push(Command::Escape);
                         }
                         continue;
@@ -138,6 +152,19 @@ pub fn read(ctx: &egui::Context, keyboard: bool) -> Vec<Command> {
                         } else {
                             Command::Move(mv)
                         });
+                    } else if key == Key::D {
+                        if modifiers.is_none()
+                            && crate::viewer::input::press_counts(key, repeat, i.time)
+                        {
+                            out.push(Command::Act(GridAction::Compare));
+                        }
+                    } else if matches!(key, Key::K | Key::X) {
+                        if modifiers.is_none()
+                            && crate::viewer::input::press_counts(key, repeat, i.time)
+                        {
+                            let mark = crate::viewer::input::mark_of_key(key);
+                            out.push(Command::Act(GridAction::Mark(mark)));
+                        }
                     } else if !repeat {
                         let act = match key {
                             Key::Enter => Some(Command::Open),
@@ -163,6 +190,11 @@ pub fn read(ctx: &egui::Context, keyboard: bool) -> Vec<Command> {
                     }
                 }
                 Event::Copy if keyboard => out.push(Command::Act(GridAction::Copy)),
+                Event::Paste(_) | Event::PasteImage(_)
+                    if keyboard && crate::viewer::input::paste_counts(i.time) =>
+                {
+                    out.push(Command::Act(GridAction::PasteClipboard));
+                }
                 Event::Zoom(f) if keyboard && (f - 1.0).abs() > 0.001 => {
                     out.push(Command::Size(SizeChange::Factor(f)));
                 }
@@ -171,4 +203,96 @@ pub fn read(ctx: &egui::Context, keyboard: bool) -> Vec<Command> {
         }
     });
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::viewer::input::paste_tests::paste_events;
+
+    #[test]
+    fn k_and_x_mark_once_per_press_and_only_with_the_keyboard() {
+        let ctx = egui::Context::default();
+        let run = |time: f64, key: Key, modifiers: egui::Modifiers, keyboard: bool| {
+            let input = egui::RawInput {
+                time: Some(time),
+                events: vec![Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers,
+                }],
+                ..Default::default()
+            };
+            let mut out = Vec::new();
+            let mut output = ctx.run_ui(input, |ui| out = read(ui.ctx(), keyboard));
+            output.textures_delta.clear();
+            out
+        };
+        let none = egui::Modifiers::NONE;
+        let act = |mark| [Command::Act(GridAction::Mark(mark))];
+        assert_eq!(run(1.0, Key::K, none, true), act(Mark::Favourite));
+        // Held: egui reports a repeat.
+        assert!(run(1.3, Key::K, none, true).is_empty());
+        assert_eq!(run(2.0, Key::X, none, true), act(Mark::Rejected));
+        assert!(run(10.0, Key::K, none, false).is_empty());
+        assert!(run(20.0, Key::K, egui::Modifiers::SHIFT, true).is_empty());
+    }
+
+    #[test]
+    fn d_compares_once_per_press_and_without_modifiers() {
+        let ctx = egui::Context::default();
+        let run = |time: f64, modifiers: egui::Modifiers, keyboard: bool| {
+            let input = egui::RawInput {
+                time: Some(time),
+                events: vec![Event::Key {
+                    key: Key::D,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers,
+                }],
+                ..Default::default()
+            };
+            let mut out = Vec::new();
+            let mut output = ctx.run_ui(input, |ui| out = read(ui.ctx(), keyboard));
+            output.textures_delta.clear();
+            out
+        };
+        let none = egui::Modifiers::NONE;
+        assert_eq!(run(1.0, none, true), [Command::Act(GridAction::Compare)]);
+        // Held: egui reports a repeat.
+        assert!(run(1.3, none, true).is_empty());
+        assert!(run(10.0, none, false).is_empty());
+        assert!(run(20.0, egui::Modifiers::SHIFT, true).is_empty());
+    }
+
+    #[test]
+    fn paste_gives_one_command_and_only_with_the_keyboard() {
+        let ctx = egui::Context::default();
+        let run = |time: f64, events: Vec<Event>, keyboard: bool| {
+            let input = egui::RawInput {
+                time: Some(time),
+                events,
+                ..Default::default()
+            };
+            let mut commands = Vec::new();
+            let mut output = ctx.run_ui(input, |ui| commands = read(ui.ctx(), keyboard));
+            output.textures_delta.clear();
+            commands
+        };
+        let paste = Command::Act(GridAction::PasteClipboard);
+        let mut time = 0.0;
+        for events in paste_events() {
+            time += 10.0;
+            assert_eq!(
+                run(time, events.clone(), true),
+                std::slice::from_ref(&paste)
+            );
+            // A quick repeat of a held ⌘V.
+            assert_eq!(run(time + 0.3, events.clone(), true), []);
+            assert_eq!(run(time + 5.0, events, false), []);
+        }
+    }
 }

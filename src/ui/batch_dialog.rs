@@ -259,7 +259,9 @@ impl BatchDialog {
                 ui.end_row();
                 if matches!(s.format, FormatChoice::Keep | FormatChoice::Jpeg) {
                     ui.label(t("batch.quality"));
-                    ui.add(egui::Slider::new(&mut s.quality, 1..=100));
+                    crate::theme::with_rails(ui, |ui| {
+                        ui.add(egui::Slider::new(&mut s.quality, 1..=100))
+                    });
                     ui.end_row();
                 }
                 ui.label(t("batch.resize"));

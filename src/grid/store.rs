@@ -66,6 +66,26 @@ fn forget_in(root: &Path, path: &Path) {
     }
 }
 
+/// Moves the thumbnails of `path` (every tier) from the key of `before` to that of `after`
+/// (size and modification time): for a write that changed the file but not its pixels.
+pub fn rekey_in(root: &Path, path: &Path, before: (u64, u128), after: (u64, u128)) {
+    if before == after {
+        return;
+    }
+    for tier in crate::grid::layout::TIERS {
+        let old = file_of(root, key(path, before.0, before.1, tier));
+        if !old.exists() {
+            continue;
+        }
+        let new = file_of(root, key(path, after.0, after.1, tier));
+        if let Some(dir) = new.parent()
+            && let Err(e) = std::fs::create_dir_all(dir).and_then(|()| std::fs::rename(&old, &new))
+        {
+            log::warn!("thumbnail of {} not moved: {e}", path.display());
+        }
+    }
+}
+
 /// The file of `key` under `root`.
 pub fn file_of(root: &Path, key: u64) -> PathBuf {
     let hex = format!("{key:016x}");
@@ -369,5 +389,22 @@ mod tests {
         assert!(file_of(&root, 4 << 56).exists(), "newest stays");
         clear(&root);
         assert_eq!(dir_size(&root), 0);
+    }
+
+    #[test]
+    fn thumbnails_move_to_the_new_key() {
+        let root = crate::files::tests::test_dir("thumbs-rekey");
+        let path = Path::new("/x/a.jpg");
+        let tier = crate::grid::layout::TIERS[0];
+        let old = file_of(&root, key(path, 10, 5, tier));
+        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+        std::fs::write(&old, b"thumb").unwrap();
+        // Same key: nothing happens.
+        rekey_in(&root, path, (10, 5), (10, 5));
+        assert!(old.exists());
+        rekey_in(&root, path, (10, 5), (2058, 5));
+        assert!(!old.exists());
+        let new = file_of(&root, key(path, 2058, 5, tier));
+        assert_eq!(std::fs::read(new).unwrap(), b"thumb");
     }
 }

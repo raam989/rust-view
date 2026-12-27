@@ -3,6 +3,7 @@
 use eframe::egui::{self, Align2, FontId, RichText, Sense, vec2};
 
 use crate::i18n::{decimal, file_size, t, t_args};
+use crate::marks::Mark;
 use crate::meta::{self, DateValue, Info};
 use crate::theme::Palette;
 
@@ -49,8 +50,8 @@ fn local_time(unix: i64) -> String {
         .unwrap_or_default()
 }
 
-/// The groups to show; groups without anything in them are left out.
-pub fn groups(info: &Info) -> Vec<Group> {
+/// The groups to show; groups without anything in them are left out. `mark`: the file's.
+pub fn groups(info: &Info, mark: Option<Mark>) -> Vec<Group> {
     let mut out = Vec::new();
     let group = |out: &mut Vec<Group>, title: &str, rows: Vec<(&str, Option<String>)>| {
         let rows: Vec<Row> = rows
@@ -77,6 +78,15 @@ pub fn groups(info: &Info) -> Vec<Group> {
         "info.g_file",
         vec![
             ("info.name", Some(f.name.clone())),
+            (
+                "info.mark",
+                mark.map(|m| {
+                    t(match m {
+                        Mark::Favourite => "marks.favourite",
+                        Mark::Rejected => "marks.rejected",
+                    })
+                }),
+            ),
             ("info.folder", Some(f.folder.clone())),
             ("info.size", (f.size > 0).then(|| file_size(f.size))),
             ("info.modified", f.modified.map(local_time)),
@@ -227,7 +237,12 @@ fn row(ui: &mut egui::Ui, r: &Row, palette: &Palette) -> Option<Event> {
 }
 
 /// The panel's content (scrolling). `info`: None while it is being read.
-pub fn show(ui: &mut egui::Ui, info: Option<&Info>, palette: &Palette) -> Option<Event> {
+pub fn show(
+    ui: &mut egui::Ui,
+    info: Option<&Info>,
+    mark: Option<Mark>,
+    palette: &Palette,
+) -> Option<Event> {
     let mut event = None;
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
@@ -243,7 +258,7 @@ pub fn show(ui: &mut egui::Ui, info: Option<&Info>, palette: &Palette) -> Option
                 );
                 return;
             };
-            for (n, g) in groups(info).iter().enumerate() {
+            for (n, g) in groups(info, mark).iter().enumerate() {
                 if n > 0 {
                     ui.add_space(10.0);
                 }
@@ -273,7 +288,10 @@ mod tests {
     fn empty_groups_are_left_out() {
         let mut info = Info::default();
         info.file.name = "a.jpg".into();
-        assert_eq!(groups(&info).len(), 1);
+        assert_eq!(groups(&info, None).len(), 1);
+        // The mark is a line of the file group, only when there is one.
+        let rows = |mark| groups(&info, mark)[0].rows.len();
+        assert_eq!(rows(Some(Mark::Rejected)), rows(None) + 1);
         info.camera = Camera {
             make: Some("Canon".into()),
             ..Default::default()
@@ -284,7 +302,7 @@ mod tests {
             altitude: None,
         });
         info.iptc.keywords = vec!["a".into(), "b".into()];
-        let g = groups(&info);
+        let g = groups(&info, None);
         assert_eq!(g.len(), 4); // file, camera, location, description
         // The map link is the last row of the location group.
         let loc = &g[2];

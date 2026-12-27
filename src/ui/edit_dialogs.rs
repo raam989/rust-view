@@ -117,7 +117,9 @@ impl JpegDialog {
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 ui.label(t("edit.quality"));
-                ui.add(egui::Slider::new(&mut self.quality, 1..=100));
+                crate::theme::with_rails(ui, |ui| {
+                    ui.add(egui::Slider::new(&mut self.quality, 1..=100))
+                });
             });
             ui.label(
                 RichText::new(t("edit.quality_hint"))

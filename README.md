@@ -18,7 +18,7 @@
 -->
 
 <p align="center">
-  Version 1.0 · macOS 11 or newer (Apple Silicon) · Free and open source (MIT)
+  Version 1.1 · macOS 11 or newer (Apple Silicon) · Free and open source (MIT)
 </p>
 
 <p align="center">
@@ -41,6 +41,8 @@ More about the app: [raam989.github.io](https://raam989.github.io/apps/rust-view
   EXR, HDR and more. Videos and music play in the same window.
 - **Editing without a second app.** Crop (lossless for JPEG), rotate, straighten, resize,
   draw, add text, pixelate faces or plates, retouch spots, with multi-step undo.
+- **Sort out a shoot.** Mark favourites and rejects with one key, compare two pictures side by
+  side, then move the rejects to the Trash together.
 - **Built for big folders.** Thumbnail grid, batch convert and rename, file search, EXIF date
   and IPTC editing, slideshow.
 
@@ -59,18 +61,24 @@ More about the app: [raam989.github.io](https://raam989.github.io/apps/rust-view
 <summary><b>All features</b></summary>
 
 - **Viewer:** zoom and pan, full screen, EXIF orientation, ICC colour profiles, sorting and
-  filtering, the folder is watched for changes.
+  filtering, the folder is watched for changes, keep zoom while paging, folder slider, always
+  on top.
+- **Choosing pictures:** favourites and pictures marked for the Trash (saved as an XMP rating),
+  showing only one kind, side by side comparison with linked zoom.
+- **Animation and video:** control bar with frame stepping, seeking and looping for animations,
+  save a frame as PNG, playback speed from 0.1x to 4x.
 - **Formats:** JPEG (libjpeg-turbo), PNG, GIF, WebP and APNG animation, BMP, TIFF, ICO, TGA,
   PNM, QOI, HDR, EXR, DDS, SVG/SVGZ, HEIC and AVIF; icons from EXE/DLL/ICL files. Video and
   audio playback with libmpv.
 - **Editor:** crop, rotate and flip, straighten, resize, multi-step undo, save and save as
-  JPEG, PNG, WebP, TIFF or BMP.
+  JPEG, PNG, WebP, TIFF or BMP; tool panel on the left or across the top.
 - **Drawing and retouch:** brush, line, arrow, shapes, text, pixelate, blur, clone stamp, spot
   removal, eraser, colour picker, guide grid.
 - **Effects:** grayscale, sepia, negative, auto levels, colour corrections, sharpen, blur,
   colour depth, text or image watermark.
 - **Files:** move to Trash with undo, rename, copy or move to a folder, copy the image or its
-  path, reveal in Finder.
+  path, open a picture from the clipboard, reveal in Finder, recent files and folders,
+  favourite folders.
 - **Thumbnails and metadata:** thumbnail grid with multi-select, info panel, EXIF date
   editing, IPTC editing.
 - **Batch and search:** batch convert and rename with patterns, auto-rotate by EXIF, file
@@ -135,6 +143,11 @@ The full list is in the app: **Help** menu or **F1**.
 | Esc | close |
 | E or double click | editor |
 | T | thumbnail grid |
+| K / X | favourite / marked for the Trash |
+| D | compare two pictures (Tab switches sides) |
+| Z | keep zoom while paging |
+| ↑ / ↓ (animation) | faster / slower |
+| P , . (animation) | pause, previous / next frame |
 | I | info panel |
 | B | batch window |
 | W / ⇧W | slideshow window / start at once |
@@ -144,6 +157,7 @@ The full list is in the app: **Help** menu or **F1**.
 | Del or ⌘⌫ | move to Trash (⌘Z undoes it) |
 | F2 / F7 / F8 | rename / move / copy |
 | ⌘O / ⌘S / ⌘⇧S / ⌘P | open / save / save as / print |
+| ⌘V | open the picture or file on the clipboard |
 | ⌘F | file search |
 | ⌘, | settings |
 | F1 or ⌘? | help |
@@ -213,6 +227,8 @@ Bővebben az appról: [raam989.github.io](https://raam989.github.io/hu/apps/rust
 - **Szerkesztés külön program nélkül.** Vágás (JPEG-nél veszteségmentesen), forgatás,
   kiegyenesítés, átméretezés, rajzolás, szöveg, arcok vagy rendszámok kikockázása, retus,
   többlépéses visszavonás.
+- **Válogatás gyorsan.** Egy gombbal jelölhető a kedvenc és a törlésre szánt kép, két kép
+  egymás mellett összehasonlítható, a törlésre jelöltek pedig együtt mennek a Kukába.
 - **Nagy mappákhoz is.** Bélyegkép rács, kötegelt konvertálás és átnevezés, fájlkeresés, EXIF
   dátum és IPTC szerkesztés, diavetítés.
 
@@ -231,18 +247,25 @@ Bővebben az appról: [raam989.github.io](https://raam989.github.io/hu/apps/rust
 <summary><b>Összes funkció</b></summary>
 
 - **Nézegető:** nagyítás és mozgatás, teljes képernyő, EXIF szerinti felállítás, ICC
-  színprofilok, rendezés és szűrés, a mappa változásait is követi.
+  színprofilok, rendezés és szűrés, a mappa változásait is követi, nagyítás megtartása
+  lapozáskor, mappa-csúszka, mindig felül.
+- **Válogatás:** kedvencek és törlésre jelölt képek (XMP értékelésként mentve), szűrés
+  jelölés szerint, két kép összehasonlítása együtt mozgó nagyítással.
+- **Animáció és videó:** vezérlősáv kockaléptetéssel, csúszkával és ismétléssel az
+  animációkhoz, kocka mentése PNG-be, lejátszási sebesség 0,1x és 4x között.
 - **Formátumok:** JPEG (libjpeg-turbo), PNG, GIF, WebP és APNG animáció, BMP, TIFF, ICO, TGA,
   PNM, QOI, HDR, EXR, DDS, SVG/SVGZ, HEIC és AVIF; ikonok EXE/DLL/ICL fájlokból. Videó és hang
   lejátszása libmpv-vel.
 - **Szerkesztő:** vágás, forgatás és tükrözés, kiegyenesítés, átméretezés, többlépéses
-  visszavonás, mentés és mentés másként JPEG, PNG, WebP, TIFF vagy BMP formátumba.
+  visszavonás, mentés és mentés másként JPEG, PNG, WebP, TIFF vagy BMP formátumba;
+  az eszközpanel balra vagy felülre tehető.
 - **Rajzolás és retus:** ecset, vonal, nyíl, alakzatok, szöveg, kikockázás, elmosás, klónozó
   bélyegző, folteltávolítás, radír, színszedő, segédrács.
 - **Hatások:** szürkeárnyalat, szépia, negatív, automatikus szintek, színkorrekció, élesítés,
   elmosás, színmélység, szöveges vagy képes vízjel.
 - **Fájlok:** Kukába helyezés visszavonással, átnevezés, másolás vagy áthelyezés mappába, a kép
-  vagy az útvonala a vágólapra, megjelenítés a Finderben.
+  vagy az útvonala a vágólapra, kép megnyitása a vágólapról, megjelenítés a Finderben,
+  legutóbbi fájlok és mappák, kedvenc mappák.
 - **Bélyegképek és metaadatok:** bélyegkép rács többes kijelöléssel, info panel, EXIF dátum
   és IPTC adatok szerkesztése.
 - **Kötegek és keresés:** kötegelt konvertálás és átnevezés névmintával, automatikus forgatás

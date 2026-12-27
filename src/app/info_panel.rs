@@ -56,6 +56,15 @@ impl InfoPanel {
         self.recheck = true;
     }
 
+    /// `path` was rewritten with its date kept: what is cached about it is old.
+    pub fn forget(&mut self, path: &Path) {
+        self.cache.retain(|(p, _), _| p != path);
+        if self.requested.as_ref().is_some_and(|(p, _)| p == path) {
+            self.requested = None;
+            self.recheck = true;
+        }
+    }
+
     /// Takes finished readings and asks for `target`. Cheap when nothing changed.
     fn update(&mut self, target: Option<&Path>) {
         while let Ok((key, info)) = self.reply_rx.try_recv() {
@@ -140,12 +149,23 @@ impl RustViewApp {
             .fill(palette.panel)
             .inner_margin(egui::Margin::same(12));
         let shown = self.meta_panel.shown.clone();
+        // The panel may still show the file before: its mark only with its own data.
+        let mark = target
+            .as_deref()
+            .filter(|p| {
+                shown
+                    .as_ref()
+                    .is_some_and(|i| i.file.name == crate::files::name_of(p))
+            })
+            .and_then(|p| self.marks.mark_of(p));
         let out = egui::Panel::right("info_panel")
             .resizable(true)
             .default_size(self.settings.info_width)
             .size_range(220.0..=600.0)
             .frame(frame)
-            .show(ui, |ui| info_panel::show(ui, shown.as_deref(), &palette));
+            .show(ui, |ui| {
+                info_panel::show(ui, shown.as_deref(), mark, &palette)
+            });
         if let Some(Event::OpenUrl(url)) = out.inner {
             crate::platform::open_external(&url);
         }

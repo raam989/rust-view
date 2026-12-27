@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use eframe::egui::{self, RichText, text::CCursor, text::CCursorRange};
 
-use crate::i18n::{t, t_args};
+use crate::i18n::{t, t_args, t_count};
 use crate::theme::Palette;
 
 /// What a dialog asks the app to do this frame.
@@ -126,6 +126,49 @@ pub fn not_perfect(
                     .clicked()
                 {
                     answer = Answer::Done(NotPerfectChoice::Reencode);
+                }
+                if ui.button(t("files.cancel")).clicked() {
+                    answer = Answer::Cancel;
+                }
+            });
+        });
+    });
+    if modal.should_close() && matches!(answer, Answer::Open) {
+        answer = Answer::Cancel;
+    }
+    answer
+}
+
+/// The window of "move the pictures marked for the Trash": while the marks are still being
+/// read (`count`: None), then the question. No key confirms it: Enter must not delete.
+pub fn trash_rejected(ctx: &egui::Context, palette: &Palette, count: Option<usize>) -> Answer<()> {
+    let mut answer = Answer::Open;
+    let modal = egui::Modal::new(egui::Id::unique("trash_rejected")).show(ctx, |ui| {
+        ui.set_width(420.0);
+        match count {
+            None => {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(t("marks.purge_reading"));
+                });
+            }
+            Some(n) => {
+                ui.label(RichText::new(t_count("marks.purge_title", n, &[])));
+                ui.add_space(6.0);
+                ui.label(t("marks.purge_text"));
+                ui.label(t(if crate::platform::trash_can_undo() {
+                    "marks.purge_undo"
+                } else {
+                    "marks.purge_no_undo"
+                }));
+            }
+        }
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let destructive = RichText::new(t("files.trash")).color(palette.danger);
+                if count.is_some() && ui.button(destructive).clicked() {
+                    answer = Answer::Done(());
                 }
                 if ui.button(t("files.cancel")).clicked() {
                     answer = Answer::Cancel;

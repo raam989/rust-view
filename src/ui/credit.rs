@@ -4,6 +4,8 @@
 
 use eframe::egui::{self, RichText};
 
+use crate::editor::icons::Icon;
+use crate::editor::toolbar::{IconButton, icon_atom};
 use crate::i18n::t;
 use crate::theme::Palette;
 
@@ -30,6 +32,24 @@ fn coffee_text(ui: &egui::Ui, palette: &Palette) -> egui::text::LayoutJob {
     job.append("♥", 0.0, format(palette.danger));
     job.append(&t("support.kofi"), 7.0, format(palette.text));
     job
+}
+
+/// The small accent "↓" button, only when the check found a new version.
+pub fn update_icon(ui: &mut egui::Ui, palette: &Palette) {
+    if crate::update::newer_version().is_none() {
+        return;
+    }
+    let icon = egui::Button::new(RichText::new("↓").color(palette.accent_fg))
+        .fill(palette.accent)
+        .min_size(egui::vec2(28.0, 24.0));
+    if ui
+        .add(icon)
+        .on_hover_text(t("update.available"))
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
+    {
+        crate::platform::open_external(crate::update::RELEASES_PAGE);
+    }
 }
 
 /// The accent "↓  New version available" button, only when the check found one.
@@ -81,7 +101,7 @@ pub fn block_height() -> f32 {
 }
 
 /// The bottom of the editor panel: Settings, new version, coffee, credit. Collapsed: the
-/// same as icons and "2six". Returns true when Settings was clicked.
+/// same as icons and "2six". Returns what was clicked.
 pub fn panel_footer(ui: &mut egui::Ui, palette: &Palette, collapsed: bool) -> FooterClick {
     let mut click = FooterClick::None;
     ui.add_space(6.0);
@@ -89,36 +109,33 @@ pub fn panel_footer(ui: &mut egui::Ui, palette: &Palette, collapsed: bool) -> Fo
     ui.add_space(2.0);
     ui.vertical_centered(|ui| {
         ui.spacing_mut().item_spacing.y = 6.0;
-        let settings_hint = format!("{}  {}", t("settings.title"), settings_shortcut(ui.ctx()));
-        let help_hint = format!("{}  {}", t("help.title"), help_shortcut());
+        let settings_hint = settings_hint(ui.ctx());
+        let help_hint = help_hint();
         if collapsed {
-            let icon = egui::Button::new(RichText::new("⚙").size(15.0))
-                .frame(true)
-                .frame_when_inactive(false)
-                .min_size(egui::vec2(28.0, 24.0));
-            if ui.add(icon).on_hover_text(settings_hint).clicked() {
+            let quiet = |icon| IconButton::new(icon).frame_when_inactive(false);
+            let to_top = t("edit.panel_to_top");
+            if quiet(Icon::PanelTop)
+                .show(ui, &to_top)
+                .on_hover_text(to_top)
+                .clicked()
+            {
+                click = FooterClick::SwitchPanel;
+            }
+            if quiet(Icon::Settings)
+                .show(ui, &settings_hint)
+                .on_hover_text(settings_hint)
+                .clicked()
+            {
                 click = FooterClick::Settings;
             }
-            let icon = egui::Button::new(RichText::new("?").size(15.0))
-                .frame(true)
-                .frame_when_inactive(false)
-                .min_size(egui::vec2(28.0, 24.0));
-            if ui.add(icon).on_hover_text(help_hint).clicked() {
+            if quiet(Icon::Help)
+                .show(ui, &help_hint)
+                .on_hover_text(help_hint)
+                .clicked()
+            {
                 click = FooterClick::Help;
             }
-            if crate::update::newer_version().is_some() {
-                let icon = egui::Button::new(RichText::new("↓").color(palette.accent_fg))
-                    .fill(palette.accent)
-                    .min_size(egui::vec2(28.0, 24.0));
-                if ui
-                    .add(icon)
-                    .on_hover_text(t("update.available"))
-                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .clicked()
-                {
-                    crate::platform::open_external(crate::update::RELEASES_PAGE);
-                }
-            }
+            update_icon(ui, palette);
             let heart = egui::Button::new(RichText::new("♥").size(15.0).color(palette.danger))
                 .frame(true)
                 .frame_when_inactive(false)
@@ -133,7 +150,7 @@ pub fn panel_footer(ui: &mut egui::Ui, palette: &Palette, collapsed: bool) -> Fo
             }
             ui.label(RichText::new("2six").size(10.0).color(palette.grey));
         } else {
-            let row = egui::Button::new(format!("⚙  {}", t("settings.title")))
+            let row = egui::Button::new((icon_atom(ui, Icon::Settings), t("settings.title")))
                 .frame(true)
                 .frame_when_inactive(false)
                 .shortcut_text(RichText::new(settings_shortcut(ui.ctx())).color(palette.grey))
@@ -141,7 +158,7 @@ pub fn panel_footer(ui: &mut egui::Ui, palette: &Palette, collapsed: bool) -> Fo
             if ui.add(row).clicked() {
                 click = FooterClick::Settings;
             }
-            let row = egui::Button::new(format!("?   {}", t("help.title")))
+            let row = egui::Button::new((icon_atom(ui, Icon::Help), t("help.title")))
                 .frame(true)
                 .frame_when_inactive(false)
                 .shortcut_text(RichText::new(help_shortcut()).color(palette.grey))
@@ -163,6 +180,18 @@ pub enum FooterClick {
     None,
     Settings,
     Help,
+    /// The panel switch button (in the collapsed strip).
+    SwitchPanel,
+}
+
+/// The tooltip of the Settings button: its name and shortcut.
+pub fn settings_hint(ctx: &egui::Context) -> String {
+    format!("{}  {}", t("settings.title"), settings_shortcut(ctx))
+}
+
+/// The tooltip of the Help button.
+pub fn help_hint() -> String {
+    format!("{}  {}", t("help.title"), help_shortcut())
 }
 
 /// The Help shortcut: "⌘?" on a Mac, "F1" elsewhere.
@@ -194,6 +223,8 @@ pub fn app_menu_texts() -> crate::platform::AppMenuTexts {
         settings: t("app_menu.settings"),
         help_menu: t("app_menu.help_menu"),
         help: t("app_menu.help"),
+        window_menu: t("window.menu"),
+        always_on_top: t("window.always_on_top"),
     }
 }
 

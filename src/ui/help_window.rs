@@ -23,14 +23,21 @@ const GROUPS: &[(&str, &[(&str, &str)])] = &[
             ("Home  End", "help.first_last"),
             ("+  −  {wheel}  {pinch}", "help.zoom"),
             ("0  /", "help.fit"),
+            ("Z", "help.keep_zoom"),
+            ("D", "help.compare"),
+            ("Tab  {click}", "help.compare_switch"),
+            ("{click}", "help.compare_link"),
             ("{space} + {drag}", "help.pan"),
             ("Enter  F", "help.fullscreen"),
             ("Esc", "help.esc"),
             ("I", "help.info"),
             ("T", "help.grid"),
             ("⌘O", "help.open"),
+            ("⌘V", "help.paste"),
             ("⌘F", "help.search"),
             ("{rclick}", "help.menu"),
+            ("{rclick}", "help.places"),
+            ("{rclick}", "help.always_on_top"),
             ("⌘,", "help.settings"),
             ("⌘?  F1", "help.help"),
         ],
@@ -40,6 +47,7 @@ const GROUPS: &[(&str, &[(&str, &str)])] = &[
         &[
             ("P  {space}", "help.pause"),
             (",  .", "help.frame"),
+            ("↑  ↓", "help.anim_speed"),
             ("⇧←  ⇧→  ⇧↓  ⇧↑", "help.seek"),
             ("↑  ↓  M", "help.volume"),
         ],
@@ -54,6 +62,8 @@ const GROUPS: &[(&str, &[(&str, &str)])] = &[
             ("F7  F8", "help.move_copy"),
             ("⌘C  ⌘⇧C", "help.copy"),
             ("⌘R", "help.reveal"),
+            ("K  X", "help.mark"),
+            ("{rclick}", "help.filter"),
             ("⌘Z", "help.undo_file"),
             ("B", "help.batch"),
             ("⌘P", "help.print"),
@@ -67,12 +77,14 @@ const GROUPS: &[(&str, &[(&str, &str)])] = &[
             ("⌘{click}  ⇧{click}  ⌘A", "help.g_select"),
             ("⌘+  ⌘−", "help.g_size"),
             ("Del  F7  F8  R  L  H  V", "help.g_ops"),
+            ("D", "help.g_compare"),
         ],
     ),
     (
         "help.sec_editor",
         &[
             ("E  {dclick}", "help.edit"),
+            ("{click}", "help.e_panel"),
             ("⌘Z  ⌘⇧Z", "help.e_undo"),
             ("Enter", "help.e_enter"),
             ("Esc", "help.e_esc"),
@@ -106,10 +118,15 @@ const VIEWER_ONLY: &[&str] = &[
     "help.batch",
     "help.slideshow",
     "help.screenshot",
+    "help.mark",
+    "help.keep_zoom",
+    "help.compare",
+    "help.compare_switch",
+    "help.compare_link",
 ];
 
 /// The same keys in one line, for the note on top of the editor card.
-const VIEWER_ONLY_KEYS: &str = "W  ⇧W  C  T  I  B  ⌘O  ⌘F";
+const VIEWER_ONLY_KEYS: &str = "W  ⇧W  C  T  I  B  K  X  Z  D  ⌘O  ⌘F";
 
 /// The keys as shown on this platform: words translated, and on Windows / Linux the Mac
 /// signs spelled out (⌘ → Ctrl+, ⌥ → Alt+, ⇧ → Shift+).

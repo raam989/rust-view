@@ -5,10 +5,31 @@ use std::sync::mpsc::{Receiver, channel};
 
 use notify::{EventKind, RecursiveMode, Watcher as _};
 
+/// What an event can have changed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Change {
+    /// A file the viewer lists.
+    File(PathBuf),
+    /// The `.xmp` file of this picture: only its mark may have changed.
+    Mark(PathBuf),
+}
+
+fn change_of(path: &Path) -> Option<Change> {
+    if crate::folder::is_listable(path) {
+        return Some(Change::File(path.to_path_buf()));
+    }
+    let sidecar = path
+        .extension()
+        .is_some_and(|x| x.eq_ignore_ascii_case("xmp"));
+    let picture = path.with_extension("");
+    (sidecar && crate::folder::is_listable(&picture)).then_some(Change::Mark(picture))
+}
+
 /// The paths of an event that can change the folder list or a picture: a created, removed,
 /// renamed or written file the viewer would list. Reading, opening, metadata-only changes
-/// (permissions, Finder tags) and dotfiles (our temporary files) are not interesting.
-fn relevant_paths(event: &notify::Event) -> Vec<PathBuf> {
+/// (permissions, Finder tags) and dotfiles (our temporary files) are not interesting. A
+/// `.xmp` file counts only for the picture it belongs to.
+fn relevant_paths(event: &notify::Event) -> Vec<Change> {
     use notify::event::ModifyKind;
     let content = match event.kind {
         EventKind::Create(_) | EventKind::Remove(_) | EventKind::Any => true,
@@ -19,19 +40,14 @@ fn relevant_paths(event: &notify::Event) -> Vec<PathBuf> {
     if !content {
         return Vec::new();
     }
-    event
-        .paths
-        .iter()
-        .filter(|p| crate::folder::is_listable(p))
-        .cloned()
-        .collect()
+    event.paths.iter().filter_map(|p| change_of(p)).collect()
 }
 
 /// Watches one folder (not its subfolders). Dropping it stops watching.
 pub struct FolderWatch {
     dir: PathBuf,
     _watcher: notify::RecommendedWatcher,
-    rx: Receiver<Vec<PathBuf>>,
+    rx: Receiver<Vec<Change>>,
 }
 
 impl FolderWatch {
@@ -69,8 +85,8 @@ impl FolderWatch {
         &self.dir
     }
 
-    /// The paths changed since the last call (empty if nothing happened).
-    pub fn changes(&self) -> Vec<PathBuf> {
+    /// What changed since the last call (empty if nothing happened).
+    pub fn changes(&self) -> Vec<Change> {
         self.rx.try_iter().flatten().collect()
     }
 }
@@ -95,6 +111,17 @@ mod tests {
         assert!(relevant_paths(&event(meta, "/d/a.jpg")).is_empty());
         assert!(relevant_paths(&event(create, "/d/.a.jpg.rustview-tmp")).is_empty());
         assert!(relevant_paths(&event(create, "/d/notes.txt")).is_empty());
+        // A sidecar is the mark of its picture, not a change of the list.
+        assert_eq!(
+            relevant_paths(&event(create, "/d/a.heic.xmp")),
+            [Change::Mark("/d/a.heic".into())]
+        );
+        assert_eq!(
+            relevant_paths(&event(data, "/d/a.jpg.XMP")),
+            [Change::Mark("/d/a.jpg".into())]
+        );
+        assert!(relevant_paths(&event(create, "/d/a.xmp")).is_empty());
+        assert!(relevant_paths(&event(create, "/d/notes.txt.xmp")).is_empty());
         let access = EventKind::Access(notify::event::AccessKind::Any);
         assert!(relevant_paths(&event(access, "/d/a.jpg")).is_empty());
     }

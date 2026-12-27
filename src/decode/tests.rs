@@ -189,7 +189,9 @@ fn animated_gif_webp_apng_give_every_frame() {
         let bytes = img
             .animation_source
             .unwrap_or_else(|| panic!("{name}: not detected as animated"));
-        let frames = animation::decode_frames(&bytes, 64 * 1024 * 1024).unwrap();
+        let frames = animation::decode_frames(&bytes, 64 * 1024 * 1024)
+            .unwrap()
+            .frames;
         assert!(frames.len() > 1, "{name}: {} frames", frames.len());
         assert!(
             frames
@@ -461,12 +463,12 @@ fn huge_jpeg_is_refused_at_full_size_but_opens_reduced() {
     jpeg[sof + 5..sof + 7].copy_from_slice(&20000u16.to_be_bytes());
     jpeg[sof + 7..sof + 9].copy_from_slice(&20000u16.to_be_bytes());
     assert_eq!(
-        super::jpeg::decode(&jpeg, None).err(),
+        super::jpeg::decode(&jpeg, None, None).err(),
         Some(DecodeError::TooLarge)
     );
     // Reduced to a screen it is not refused for its size (the data itself is broken here).
     assert_ne!(
-        super::jpeg::decode(&jpeg, Some([2000, 1500])).err(),
+        super::jpeg::decode(&jpeg, Some([2000, 1500]), None).err(),
         Some(DecodeError::TooLarge)
     );
 }
@@ -517,4 +519,151 @@ fn a_big_but_allowed_header_is_not_refused_for_its_size() {
     // 10000 x 10000 = 100 MP is within MAX_PIXELS: the (empty) data fails, not the size.
     let err = super::generic::decode(&bmp_header(10_000, 10_000), std::path::Path::new("a.bmp"));
     assert_ne!(err.err(), Some(DecodeError::TooLarge));
+}
+
+/// `img` encoded in memory, with an optional colour profile.
+fn encoded(img: &image::DynamicImage, icc: Option<Vec<u8>>, tiff: bool) -> Vec<u8> {
+    use image::ImageEncoder;
+    let mut out = std::io::Cursor::new(Vec::new());
+    let (w, h, color) = (img.width(), img.height(), img.color().into());
+    if tiff {
+        let mut encoder = image::codecs::tiff::TiffEncoder::new(&mut out);
+        if let Some(icc) = icc {
+            encoder.set_icc_profile(icc).unwrap();
+        }
+        encoder.write_image(img.as_bytes(), w, h, color).unwrap();
+    } else {
+        let mut encoder = image::codecs::png::PngEncoder::new(&mut out);
+        if let Some(icc) = icc {
+            encoder.set_icc_profile(icc).unwrap();
+        }
+        encoder.write_image(img.as_bytes(), w, h, color).unwrap();
+    }
+    out.into_inner()
+}
+
+/// The same content through the file route.
+fn decode_as_file(bytes: &[u8], name: &str) -> DecodedImage {
+    let path = std::env::temp_dir().join(format!("rv-bytes-{}-{name}", std::process::id()));
+    std::fs::write(&path, bytes).unwrap();
+    let decoded = decode(&path, None);
+    std::fs::remove_file(&path).unwrap();
+    decoded.unwrap()
+}
+
+#[test]
+fn p3_png_and_tiff_bytes_are_converted_like_files() {
+    use image::ImageDecoder;
+    let Some(path) = system_image("szinprofil/p3.png") else {
+        return;
+    };
+    let png = std::fs::read(&path).unwrap();
+    let mut decoder =
+        image::codecs::png::PngDecoder::new(std::io::Cursor::new(png.as_slice())).unwrap();
+    let icc = decoder
+        .icc_profile()
+        .unwrap()
+        .expect("p3.png has a profile");
+    let raw = image::DynamicImage::ImageRgb8(raw_rgb("szinprofil/p3.png"));
+    let tiff = encoded(&raw, Some(icc), true);
+    let srgb = raw_rgb("formatumok/kep.png");
+    for (bytes, name, format) in [(png, "p3.png", "PNG"), (tiff, "p3.tiff", "TIFF")] {
+        let from_file = decode_as_file(&bytes, name);
+        let pasted = decode_bytes(bytes, None).unwrap();
+        assert_eq!(pasted.format, format);
+        assert_eq!(pasted.image.pixels(), from_file.image.pixels(), "{name}");
+        assert!(mean_difference_raw(&pasted, &srgb) < 3.0, "{name}");
+        assert!(
+            mean_difference_raw(&pasted, raw.as_rgb8().unwrap()) > 0.5,
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn bytes_keep_alpha_and_report_high_depth() {
+    let rgba = image::RgbaImage::from_pixel(4, 3, image::Rgba([200, 100, 0, 128]));
+    let rgba = image::DynamicImage::ImageRgba8(rgba);
+    for tiff in [false, true] {
+        let img = decode_bytes(encoded(&rgba, None, tiff), None).unwrap();
+        assert!(img.has_alpha && !img.high_depth);
+        assert_eq!(img.original_size, [4, 3]);
+        assert_eq!(img.image.pixels()[0].a(), 128);
+    }
+    let deep = image::DynamicImage::ImageRgb16(image::ImageBuffer::from_pixel(
+        4,
+        3,
+        image::Rgb([40_000, 20_000, 0]),
+    ));
+    let img = decode_bytes(encoded(&deep, None, false), None).unwrap();
+    assert!(img.high_depth && !img.has_alpha);
+}
+
+#[test]
+fn bad_bytes_give_errors_not_panics() {
+    let code = |bytes: Vec<u8>| decode_bytes(bytes, None).err().map(|e| e.code());
+    assert_eq!(code(Vec::new()), Some("ERR_CORRUPT_IMAGE"));
+    assert_eq!(
+        code(b"no picture here".to_vec()),
+        Some("ERR_UNSUPPORTED_FORMAT")
+    );
+    assert_eq!(
+        code(qoi_header(20_000, 20_000)),
+        Some("ERR_IMAGE_TOO_LARGE")
+    );
+    let noise = image::RgbImage::from_fn(64, 64, |x, y| {
+        image::Rgb([
+            (x * 37 % 251) as u8,
+            (y * 91 % 241) as u8,
+            (x * y % 239) as u8,
+        ])
+    });
+    let noise = image::DynamicImage::ImageRgb8(noise);
+    for tiff in [false, true] {
+        let whole = encoded(&noise, None, tiff);
+        // Every cut is an error or (at worst) a picture, never a panic.
+        for keep in [1, 4, 8, 20, whole.len() / 4, whole.len() / 2] {
+            assert!(
+                decode_bytes(whole[..keep].to_vec(), None).is_err(),
+                "tiff {tiff}, {keep} of {} bytes",
+                whole.len()
+            );
+        }
+    }
+}
+
+#[test]
+fn a_pixel_limit_gives_the_largest_version_that_fits() {
+    let dir = std::env::temp_dir().join(format!("rv-limit-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let source = image::RgbImage::new(800, 400);
+    let limit = 200_000;
+    // JPEG: eighths of the size, decoded that small straight away.
+    let jpg = dir.join("a.jpg");
+    let pixels = turbojpeg::Image {
+        pixels: source.as_raw().as_slice(),
+        width: 800,
+        pitch: 800 * 3,
+        height: 400,
+        format: turbojpeg::PixelFormat::RGB,
+    };
+    let bytes = turbojpeg::compress(pixels, 90, turbojpeg::Subsamp::Sub2x2).unwrap();
+    std::fs::write(&jpg, &*bytes).unwrap();
+    let (img, held) = decode_within(&jpg, None, Some(limit)).unwrap();
+    assert_eq!((img.image.resolution(), held), ([600, 300], true));
+    assert!(img.refinable);
+    assert_eq!(largest_within("JPEG", [800, 400], limit), 600 * 300);
+    // Held by the screen size alone: not by the limit.
+    let (img, held) = decode_within(&jpg, Some([400, 200]), Some(limit)).unwrap();
+    assert_eq!((img.image.resolution(), held), ([400, 200], false));
+    // Others: shrunk after decoding.
+    let png = dir.join("a.png");
+    source.save(&png).unwrap();
+    let (img, held) = decode_within(&png, None, Some(limit)).unwrap();
+    assert_eq!((img.image.resolution(), held), ([632, 316], true));
+    assert_eq!(img.original_size, [800, 400]);
+    let (img, held) = decode_within(&png, None, Some(320_000)).unwrap();
+    assert_eq!((img.image.resolution(), held), ([800, 400], false));
+    assert_eq!(decode(&png, None).unwrap().image.resolution(), [800, 400]);
+    std::fs::remove_dir_all(dir).unwrap();
 }
